@@ -57,7 +57,7 @@ class Opt:
 
 SHARED = [
     Opt("--oven", "KEY", "str", "oven", f"The oven, so the app knows its adjustment's steps and range, how to read and change it, its convection conversion and how slowly it cycles: generic, ge-phs925, or one described in a file ({APP_NAME} ovens lists them). Remembered."),
-    Opt("--probe", "NAME", "str", "probe", "The probe in use, so the report uses its tolerance and range: type-k (standard limits, the default for a type K meter), type-k-special, or 80bk-a (Fluke 80BK-A)."),
+    Opt("--probe", "NAME", "str", "probe", "The probe in use, so the report uses its tolerance and range: type-k (standard limits, the default for a type K meter), type-k-special, 80bk-a (Fluke 80BK-A), or ths-113-041 (ThermoWorks crocodile clip oven probe)."),
     Opt("--probe-tolerance", "SPEC", "str", "probe_tolerance", "A probe's tolerance from its datasheet: the greater of degrees and a percentage, e.g. 2.2C,2% or 4F,2% (or 0.3C+0.5% for the two added). Without C or F, in the oven's unit."),
     Opt("--probe-max", "TEMP", "str", "probe_max", "The highest temperature the probe is rated for, e.g. 260C or 500F. The app warns before a run if a setpoint would take it past that."),
     Opt("--adjustment", "DEG", "float", "adjustment", "The oven's thermostat adjustment (offset) setting during the run, in the oven's unit, e.g. -10. Recorded, so the app can say what to set it to, and can measure how far the adjustment moves the oven from runs at different settings."),

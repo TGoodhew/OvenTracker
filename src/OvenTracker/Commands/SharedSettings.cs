@@ -15,7 +15,7 @@ public abstract class SharedSettings : CommandSettings
     public string? Oven { get; set; }
 
     [CommandOption("--probe <NAME>")]
-    [Description("The probe in use, so the report uses its tolerance and range: type-k (standard limits, the default for a type K meter), type-k-special, or 80bk-a (Fluke 80BK-A).")]
+    [Description("The probe in use, so the report uses its tolerance and range: type-k (standard limits, the default for a type K meter), type-k-special, 80bk-a (Fluke 80BK-A), or ths-113-041 (ThermoWorks crocodile clip oven probe).")]
     public string? Probe { get; set; }
 
     [CommandOption("--probe-tolerance <SPEC>")]

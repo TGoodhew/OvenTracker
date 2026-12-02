@@ -535,3 +535,18 @@ def test_the_recording_is_in_the_specs_format(tmp_path):
     assert lines[2] == "2026-11-20T19:18:08.6977160Z,1,Bake,176.66666666666666,0,Event,,,start"
     assert lines[3] == "2026-11-20T19:18:08.6977160Z,1,Bake,176.66666666666666,14.25,Error,,TEMP:K CEL;x,"
     assert lines[4] == "2026-11-20T19:18:08.6977160Z,0,,,,Event,,,prompt:SET THE OVEN TO BAKE 350 °F"
+
+
+def test_the_thermoworks_clip_probe_is_a_flat_tolerance_reported_without_a_percentage():
+    from oventracker.probes import find
+
+    probe = find("THS-113-041")
+    assert probe is not None and "thermoworks.com" in probe.source
+    s = probe.sensor
+    assert s.max_c == 350 and not s.is_generic_type
+    assert s.tolerance_c(100) == 1.5 and s.tolerance_c(315) == 1.5
+    plan = build_plan([OvenMode.Bake], [(450 - 32) / 1.8])
+    info = SessionInfo("test", now_offset(), "sim", "simulator", TempUnit.Fahrenheit, 15 / 1.8, OPTIONS, plan, sensor=s)
+    text = Report(info, []).sensor_accuracy((450 - 32) / 1.8)
+    assert "the ThermoWorks THS-113-041 crocodile clip oven probe is good to ±2.7 °F, ±2.7 °F at 450 °F" in text
+    assert "±0 %" not in text

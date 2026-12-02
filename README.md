@@ -55,7 +55,8 @@ results](docs/best-results.md) explains each step.
 - U1253B with a type K thermocouple in the temperature input, dial on temperature (°C or °F; the app
   reads whichever the meter shows). Tell the app which probe it is, so the report gives its real accuracy
   and range: `--probe 80bk-a` for a Fluke 80BK-A (±2.2 °C or 2 %, rated to 260 °C / 500 °F), `--probe
-  type-k-special` for a special-limits thermocouple, or `--probe-tolerance 2.2C,2% --probe-max 260C` from
+  ths-113-041` for a ThermoWorks crocodile clip oven probe (±1.5 °C from 100 to 333 °C, rated to 350 °C / 660 °F),
+  `--probe type-k-special` for a special-limits thermocouple, or `--probe-tolerance 2.2C,2% --probe-max 260C` from
   any probe's datasheet. Without it, the report assumes a standard-grade type K (±2.2 °C or 0.75 %).
   `analyze --probe …` applies it to runs already made. The probe's insulation must be rated for your highest
   setpoint, and the app warns if a setpoint could take the probe past its rating.

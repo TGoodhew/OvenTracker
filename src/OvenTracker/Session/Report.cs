@@ -376,7 +376,9 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
         const string end = "An offset smaller than these may be the probe, not the oven.";
         if (info.Sensor is not { } s)
             return start + "The probe and the meter each add their own error, given in their data sheets. " + end;
-        var limit = s.LimitsAdd
+        var limit = s.LimitFraction == 0
+            ? $"±{f.Span(s.LimitC)}"
+            : s.LimitsAdd
             ? $"±{f.Span(s.LimitC)} plus {(s.LimitFraction * 100).ToString("0.###", Inv)} % of the temperature"
             : $"the greater of ±{f.Span(s.LimitC)} and ±{(s.LimitFraction * 100).ToString("0.###", Inv)} % of the temperature";
         return start + $"The probe itself adds its own: {(s.IsGenericType ? $"a standard-grade {s.Name}" : $"the {s.Name}")} is good to {limit}, ±{f.Span(s.ToleranceC(topC))} at {f.Setpoint(topC)}, " +
