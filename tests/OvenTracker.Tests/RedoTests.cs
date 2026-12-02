@@ -136,8 +136,10 @@ public class RedoTests
             Assert.Equal([1, 2, 3, 4], again.Select(r => r.Point.Index));
             Assert.All(again, r => Assert.Equal(CompletionReason.Converged, r.Metrics.Reason));
             Assert.True(again[1].AfterReset); // the first setpoint of the new sitting
-            Assert.NotEqual(first[1].Metrics.TotalMinutes, again[1].Metrics.TotalMinutes);
-            Assert.NotEqual(first[2].Metrics.TotalMinutes, again[2].Metrics.TotalMinutes);
+            // New attempts, not the old ones kept: their results as a whole differ. (Not one field alone: with 5 s samples,
+            // two attempts can take exactly as long, as they did once on the arm64 release runner.)
+            Assert.NotEqual(first[1].Metrics, again[1].Metrics);
+            Assert.NotEqual(first[2].Metrics, again[2].Metrics);
             Assert.Equal(first[0].Metrics.MeanC, again[0].Metrics.MeanC);
             // Setpoint 2 was measured at 0 again, not left at the new adjustment: its mean is close to the first attempt's,
             // and the two attempts at 425 still differ by about the change of adjustment.
