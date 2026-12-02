@@ -9,8 +9,8 @@ try:
     try:
         __version__ = _version("oventracker")
     except PackageNotFoundError:
-        __version__ = "1.0.0"
+        __version__ = "1.1.0"
 except ImportError:  # pragma: no cover
-    __version__ = "1.0.0"
+    __version__ = "1.1.0"
 
 __all__ = ["__version__"]

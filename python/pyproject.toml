@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "oventracker"
 # The release workflow rewrites this line with the release version (the C# app's <Version>).
-version = "1.0.0"
+version = "1.1.0"
 description = "OvenTracker in Python: measure an oven's temperature accuracy with a meter (or the simulator), and analyse the runs, as the C# app does."
 readme = "README.md"
 requires-python = ">=3.11"
