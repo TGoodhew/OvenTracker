@@ -45,7 +45,8 @@ probe's accuracy. Without being told, the app assumes a standard-grade type K th
 Many probes are looser. A Fluke 80BK-A is ±2.2 °C or **2 %**, so ±8 °F at 450 °F, and it's rated only to
 260 °C (500 °F).
 
-- **A known probe:** `--probe 80bk-a` (`type-k` and `type-k-special` are also built in).
+- **A known probe:** `--probe 80bk-a`, or `--probe ths-113-041` for a ThermoWorks crocodile clip oven probe
+  (`type-k` and `type-k-special` are also built in).
 - **Any other:** from its datasheet, e.g. `--probe-tolerance 2.2C,2% --probe-max 260C`.
 
 Check the probe's insulation is rated for your highest setpoint. The app warns before a run if a setpoint's

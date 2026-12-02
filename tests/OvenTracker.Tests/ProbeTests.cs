@@ -23,6 +23,17 @@ public class ProbeTests
     }
 
     [Fact]
+    public void TheThermoWorksClipProbeIsAFlat1Point5CAndRatedTo350C()
+    {
+        var p = Probes.Find("THS-113-041")!.Sensor;
+        Assert.Equal(350, p.MaxC);
+        Assert.Equal(1.5, p.ToleranceC(T(212)), 6);
+        Assert.Equal(1.5, p.ToleranceC(T(600)), 6);              // no percentage: flat across the oven's range
+        Assert.False(p.IsGenericType);
+        Assert.Contains("thermoworks.com", Probes.Find("ths-113-041")!.Source);
+    }
+
+    [Fact]
     public void TypeKGradesFollowASTME230()
     {
         Assert.Equal(4.0, Probes.Find("type-k")!.Sensor.ToleranceC(T(450)) * 1.8, 1);          // ±2.2 °C
@@ -99,6 +110,16 @@ public class ProbeTests
         var text = new Report(info, []).SensorAccuracy(T(450));
         Assert.Contains("the Fluke 80BK-A type K probe is good to the greater of ±4.0 °F and ±2 % of the temperature", text);
         Assert.Contains("±8.4 °F at 450 °F", text);
+    }
+
+    [Fact]
+    public void AFlatToleranceIsReportedWithoutAPercentage()
+    {
+        var plan = new[] { new TestPoint(1, OvenMode.Bake, T(450)) };
+        var info = new SessionInfo("test", DateTimeOffset.Now, "sim", "sim", TempUnit.Fahrenheit, 8, new AnalysisOptions(), plan, Sensor: Probes.Find("ths-113-041")!.Sensor);
+        var text = new Report(info, []).SensorAccuracy(T(450));
+        Assert.Contains("the ThermoWorks THS-113-041 crocodile clip oven probe is good to ±2.7 °F, ±2.7 °F at 450 °F", text);
+        Assert.DoesNotContain("±0 %", text);
     }
 
     [Fact]

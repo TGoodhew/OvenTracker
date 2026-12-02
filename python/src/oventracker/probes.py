@@ -85,6 +85,13 @@ ALL: list[KnownProbe] = [
         "Fluke 80BK-A: −40 to 260 °C, ±2.2 °C or 2 % whichever is greater (0 to 260 °C), "
         "https://www.fluke.com/en-us/product/accessories/probes/fluke-80bk-a",
     ),
+    KnownProbe(
+        "ths-113-041",
+        Sensor("ThermoWorks THS-113-041 crocodile clip oven probe", 1.5, 0.0, max_c=350.0),
+        "ThermoWorks THS-113-041: −50 to 350 °C (probe, cable and handle), ±1.5 °C from 100 to 333 °C "
+        "(±0.5 °C from 0 to 100 °C, ±2.5 °C from 333 to 350 °C), "
+        "https://industrial-lab.thermoworks.com/products/ths-113-041",
+    ),
 ]
 
 

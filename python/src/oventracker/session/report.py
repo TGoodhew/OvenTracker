@@ -541,7 +541,9 @@ class Report:
             return start + "The probe and the meter each add their own error, given in their data sheets. " + end
         pct = custom(s.limit_fraction * 100, 3)
         limit = (
-            f"±{f.span(s.limit_c)} plus {pct} % of the temperature"
+            f"±{f.span(s.limit_c)}"
+            if s.limit_fraction == 0
+            else f"±{f.span(s.limit_c)} plus {pct} % of the temperature"
             if s.limits_add
             else f"the greater of ±{f.span(s.limit_c)} and ±{pct} % of the temperature"
         )

@@ -6,6 +6,8 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- A known probe: `--probe ths-113-041`, the ThermoWorks crocodile clip oven probe (±1.5 °C from 100 to 333 °C,
+  rated to 350 °C). A probe with a flat tolerance is reported as just "±1.5 °C". Has: **both**.
 - Measure setpoints of a saved run again: `run --resume <folder> --redo 6-8`. Has: **both**.
   - **Replaces the old attempt:** the new one replaces it in the report, `results.json` and the
     characterisation. The old readings stay in `readings.csv`, where replay already kept the last attempt at each

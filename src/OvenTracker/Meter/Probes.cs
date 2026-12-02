@@ -20,6 +20,8 @@ public static partial class Probes
             "ASTM E230 special limits of error, above 0 °C"),
         new("80bk-a", new Sensor("Fluke 80BK-A type K probe", 2.2, 0.02, MaxC: 260),
             "Fluke 80BK-A: −40 to 260 °C, ±2.2 °C or 2 % whichever is greater (0 to 260 °C), https://www.fluke.com/en-us/product/accessories/probes/fluke-80bk-a"),
+        new("ths-113-041", new Sensor("ThermoWorks THS-113-041 crocodile clip oven probe", 1.5, 0, MaxC: 350),
+            "ThermoWorks THS-113-041: −50 to 350 °C (probe, cable and handle), ±1.5 °C from 100 to 333 °C (±0.5 °C from 0 to 100 °C, ±2.5 °C from 333 to 350 °C), https://industrial-lab.thermoworks.com/products/ths-113-041"),
     ];
 
     public static Known? Find(string? key) =>
