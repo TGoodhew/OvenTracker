@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>OvenTracker</AssemblyName>
     <RootNamespace>OvenTracker</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>OvenTracker</Product>
     <Company>The Schnauzer Group LLC</Company>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
