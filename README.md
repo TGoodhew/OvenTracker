@@ -329,8 +329,8 @@ Each kind of meter has a driver in `src/OvenTracker/Meter`. Five come with the a
 | --- | --- | --- |
 | `u1253b` (the default) | A Keysight U1253B (or another U1250-series meter) through a U1177A Bluetooth adapter or a U1173 cable | A serial port: `COM5` on Windows, `/dev/rfcomm0` on Linux (9600 8N1, or give settings: `COM5:9600,N,8,1`). Left out, the app tries the port that worked last time, then each Bluetooth link. |
 | `34401a` | An HP / Agilent / Keysight 34401A bench DMM reading a type K thermocouple as DC millivolts (see below) | `GPIB0::22::INSTR` (or `gpib:22`) through VISA, or a serial port for its RS-232 port: `COM3`, `/dev/ttyUSB0` (9600, even parity, 7 data bits, 2 stop bits from the factory, or give settings: `COM3:9600,N,8,2`). Required the first time, then remembered. |
-| `121gw` | An EEVblog 121GW with a type K thermocouple, over Bluetooth LE (Windows and Linux) | `ble:C4:BE:84:12:34:56` or `ble:121GW`. Left out, the app tries the one that answered last time, then each 121GW the system knows (on Linux it scans if there's none). |
-| `ut60bt` | A UNI-T UT60BT with a type K thermocouple, over Bluetooth LE (Windows and Linux) | `ble:C4:BE:84:12:34:56` or `ble:UT60BT`. Left out, the app tries the one that answered last time, then each UT60BT the system knows (on Linux it scans if there's none). |
+| `121gw` | An EEVblog 121GW with a type K thermocouple, over Bluetooth LE (Windows and Linux) | `ble:C4:BE:84:12:34:56` or `ble:121GW`. Left out, the app tries the one that answered last time, then each 121GW the system knows, then scans for one nearby. |
+| `ut60bt` | A UNI-T UT60BT with a type K thermocouple, over Bluetooth LE (Windows and Linux) | `ble:C4:BE:84:12:34:56` or `ble:UT60BT`. Left out, the app tries the one that answered last time, then each UT60BT the system knows, then scans for one nearby. |
 | `simulated` | A made-up oven and meter. `--simulate` is short for `--meter simulated`. | Not used. |
 
 Without `--meter` the app uses the meter that answered last time, or the U1253B. `oventracker meters` lists what
@@ -396,13 +396,15 @@ The 121GW streams its display over Bluetooth LE, about twice a second. The app t
 in °C or °F as the meter shows it, with a type K thermocouple.
 
 ```powershell
-OvenTracker.exe meters --meter 121gw          # the Bluetooth LE devices it knows; a 121GW is marked
+OvenTracker.exe meters --meter 121gw          # paired Bluetooth LE devices, and those nearby (a 5 s scan)
 OvenTracker.exe run --meter 121gw             # finds the 121GW by itself
 ```
 
 - **Bluetooth on at the meter:** BT shows on its display. Holding the 1ms PEAK button turns it on or off.
-- **On Windows, pair it first** in Windows Bluetooth settings (Add device, Bluetooth, then 121GW). The app
-  uses Windows' Bluetooth LE (GATT) API, which works with paired devices.
+- **On Windows it needn't be paired.** The app scans for it for a few seconds and connects by address through
+  Windows' WinRT Bluetooth API. Don't bother pairing it: the 121GW doesn't bond, so Windows "pairs" it without
+  encryption and never makes the device that its Win32 GATT API needs. While EEVblog's own app is connected
+  to the meter, it stops advertising and the scan can't find it, so close that app first.
 - **On Linux** the app goes through BlueZ over D-Bus, so `bluetoothd` must be running
   (`sudo systemctl enable --now bluetooth`). No pairing is needed: the app scans for a few seconds when BlueZ
   doesn't know a 121GW yet. To skip the scan, make it known once: `bluetoothctl`, `scan on`, wait for 121GW,
@@ -418,12 +420,13 @@ OvenTracker.exe run --meter 121gw             # finds the 121GW by itself
   percentage for it.
 
 The protocol comes from EEVblog's packet format (V2) as written up by the dmm-tools project, and from QtDMM's
-decoder. Both agree with packets captured from real meters. The driver hasn't been tried on a 121GW yet.
-Report what you find.
+decoder. Both agree with packets captured from real meters. Tried on a real 121GW on Windows (December 2026):
+the app found it and read it once a second for a session. It hasn't been tried on Linux yet. Its serial
+number comes out as 17800000 and its firmware as "?", which haven't been checked against the meter.
 
 **In the Python app** the 121GW goes through [bleak](https://github.com/hbldh/bleak), an optional extra
-(`pip install "./python[ble]"`). bleak scans for the meter, so it needs no pairing on Windows either: the
-meter just has to be on with Bluetooth on. `oventracker-py meters --meter 121gw` scans for 5 seconds and lists
+(`pip install "./python[ble]"`). bleak scans for the meter too, so it needs no pairing either: the meter
+just has to be on with Bluetooth on. `oventracker-py meters --meter 121gw` scans for 5 seconds and lists
 what it finds, with any 121GW first. bleak works on Windows, Linux (through BlueZ) and macOS, though only the
 first two have been exercised.
 
@@ -434,14 +437,14 @@ only when asked, so the app asks it for its name, then for data. The app takes i
 °F as the meter shows it.
 
 ```powershell
-OvenTracker.exe meters --meter ut60bt         # the Bluetooth LE devices it knows; a UT60BT is marked
+OvenTracker.exe meters --meter ut60bt         # paired Bluetooth LE devices, and those nearby (a 5 s scan)
 OvenTracker.exe run --meter ut60bt            # finds the UT60BT by itself
 ```
 
 - **Bluetooth on at the meter:** Bluetooth is off each time the meter is switched on. Hold SELECT until BT
   shows on the display; it flashes until the app connects.
-- **Pairing, and Linux:** as for the 121GW. On Windows pair it first (Add device, Bluetooth, then UT60BT). On
-  Linux the app goes through BlueZ and scans if it doesn't know the meter yet.
+- **Pairing, and Linux:** as for the 121GW. It needn't be paired: on Windows the app scans for it, and a
+  paired meter works too. On Linux the app goes through BlueZ and scans if it doesn't know the meter yet.
 - **Only plain temperature counts:** with HOLD, REL or MAX/MIN on, the display isn't the live temperature, so
   the app waits as it does for the wrong dial position. SELECT switches between °C and °F.
 - **Whole degrees:** it shows temperature to 1 °C or 1 °F. Its own accuracy above 100 °C is ±(2.0 % + 5) in °C,

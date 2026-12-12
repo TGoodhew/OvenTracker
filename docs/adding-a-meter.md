@@ -174,12 +174,19 @@ a callback. Give `BleLinks.For` a second characteristic (`write`) and the link c
 commands with `Write`: without a response on Windows when the characteristic allows that, and on Linux through
 BlueZ's `WriteValue`, which chooses.
 
-- **Windows:** `WindowsGattLink` uses the Win32 Bluetooth GATT API, which works with paired devices, and
-  keeps the app on plain .NET, which the WinRT API wouldn't allow. `BleLinks.List()` lists the paired devices.
+- **Windows:** `BleLinks.For` gives a `WindowsBleLink`, which picks its way in each time it opens.
+  `WindowsGattLink` (the Win32 Bluetooth GATT API) opens a bonded device, one Windows has made a device
+  interface for. `WinRtBleLink` (WinRT) opens the rest by address, with no pairing; it keeps the connection up
+  with a `GattSession`. A meter that doesn't bond, such as the 121GW, only works through WinRT. `BleLinks.List()`
+  lists the paired devices. `BleLinks.Scan()` adds those advertising nearby (`WinRtBleScan`, an active scan of
+  5 s), and its result is used again for 30 s so the drivers share one scan.
+  WinRT needs a Windows target framework: `Directory.Build.props` makes a Windows build target
+  `net11.0-windows10.0.19041.0`, and a Linux one plain `net11.0`, so the WinRT code sits in `#if WINDOWS`.
+  `BleLinks.HasWinRt` says whether a build has it.
 - **Linux:** `BlueZLink` talks to BlueZ over the system D-Bus with Tmds.DBus.Protocol, which is pure managed
   code. It finds the device among BlueZ's objects (`GetManagedObjects`), connects, waits for the services, and
   subscribes with `StartNotify`. Values arrive as `PropertiesChanged` signals. `BleLinks.List()` lists the
-  devices BlueZ knows. `BleLinks.Scan()` scans for a few seconds first; on Windows it's the same as `List()`.
+  devices BlueZ knows. `BleLinks.Scan()` scans for a few seconds first.
   The parsing of BlueZ's object tree is in static functions, tested in `BlueZTests`.
 - **Elsewhere** (macOS): not yet. `BleLinks.IsSupported` says so, and a driver should return
   `BleLinks.NotSupportedHelp` as its error.
