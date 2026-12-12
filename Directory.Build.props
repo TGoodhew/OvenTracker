@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+    Which .NET the app and its tests target. A Windows build targets Windows 10 (2004) or later, which brings the
+    WinRT Bluetooth LE API: it reaches meters that don't bond, such as the EEVblog 121GW, which the Win32 GATT API
+    can't. Everywhere else it's plain .NET. What decides it is the runtime being built for: a win-* runtime
+    identifier, or, with none, building on Windows. So "dotnet publish -r linux-x64" on Windows makes a plain
+    Linux build, and building for win-* on Linux works too (EnableWindowsTargeting).
+  -->
+  <PropertyGroup>
+    <OvenTrackerWindows Condition="'$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win'))</OvenTrackerWindows>
+    <OvenTrackerWindows Condition="'$(RuntimeIdentifier)' == ''">$([MSBuild]::IsOSPlatform('Windows'))</OvenTrackerWindows>
+    <OvenTrackerTargetFramework Condition="'$(OvenTrackerWindows)' == 'true'">net11.0-windows10.0.19041.0</OvenTrackerTargetFramework>
+    <OvenTrackerTargetFramework Condition="'$(OvenTrackerWindows)' != 'true'">net11.0</OvenTrackerTargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+</Project>

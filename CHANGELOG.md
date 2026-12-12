@@ -6,6 +6,15 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- On Windows, Bluetooth LE meters needn't be paired (#65). The app scans for them for a few seconds and
+  connects by address through WinRT. That fixes the EEVblog 121GW, which Windows could never reach before: it
+  doesn't bond, so Windows "pairs" it without making the device the old way needs. Paired meters still go the
+  old way. `meters` lists Bluetooth LE devices nearby as well as paired ones. Left to find a meter by itself,
+  the app now scans when the one that answered last time doesn't answer, on Linux too. Has: **C#** (the Python
+  port already scanned, through bleak).
+  - **Builds:** a Windows build targets `net11.0-windows10.0.19041.0` (Windows 10 2004 or later). It ships
+    the WinRT projection, about 24 MB unpacked. Linux builds are unchanged.
+
 ## 1.1.0 (2026-12-02)
 
 - A known probe: `--probe ths-113-041`, the ThermoWorks crocodile clip oven probe (±1.5 °C from 100 to 333 °C,

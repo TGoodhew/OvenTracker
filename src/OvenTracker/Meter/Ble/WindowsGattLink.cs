@@ -7,10 +7,14 @@ namespace OvenTracker.Meter.Ble;
 
 /// <summary>
 /// A GATT characteristic on a paired Bluetooth LE device, through the Win32 Bluetooth GATT API
-/// (BluetoothApis.dll). The app's target stays plain .NET, which the WinRT Bluetooth API wouldn't allow.
+/// (BluetoothApis.dll). It works without WinRT, so in a plain .NET build too.
 /// <para>
-/// The device must be paired in Windows Bluetooth settings first: pairing makes Windows add a device
-/// interface for each of its GATT services. This class opens the interface of the wanted service, finds
+/// The device must be paired and bonded in Windows Bluetooth settings first: bonding makes Windows add a device
+/// interface for each of its GATT services. A meter that doesn't bond (the 121GW) gets none, and goes through
+/// <c>WinRtBleLink</c> instead (see <see cref="WindowsBleLink"/>).
+/// </para>
+/// <para>
+/// This class opens the interface of the wanted service, finds
 /// the characteristic, writes its Client Characteristic Configuration descriptor (indications if the
 /// characteristic has them, otherwise notifications), and registers for value changes.
 /// </para>
@@ -45,6 +49,9 @@ public sealed class WindowsGattLink(string address, Guid service, Guid character
         catch (Exception ex) when (ex is ManagementException or COMException or UnauthorizedAccessException) { }
         return list.DistinctBy(d => d.Address).ToList();
     }
+
+    /// <summary>Whether Windows has a device interface for this service on this device: whether this link can open it.</summary>
+    public static bool HasService(string address, Guid service) => ServiceInterfacePath(service, address) is not null;
 
     public void Open(Action<byte[]> onData)
     {
