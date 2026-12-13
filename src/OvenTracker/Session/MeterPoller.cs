@@ -23,15 +23,25 @@ public sealed class MeterPoller : IDisposable
     TimeSpan? lastGoodAt;
     TimeSpan lastLinkAttempt;
     long attempts, attemptAtLastGood = -1, attemptAtLastLink;
+    int quietReconnects; // reconnect attempts since the last good reading, made because the meter went quiet
     Thread? thread;
 
     /// <summary>
-    /// How long the meter can be quiet, with the link still up, before the poller tries reconnecting
-    /// anyway (and then again each time this passes). A meter that has switched itself off times out on
-    /// every read while the link is fine, so the poller keeps asking at the normal rate and carries on
-    /// the moment the meter is woken. In the meter's time, so the simulator's speed-up applies.
+    /// How long the meter can be quiet before the poller reconnects, then how long it waits before each attempt after
+    /// that while the meter stays quiet (the last applies from then on): 15 s, 30 s, 1 min, then every 2 min. The app
+    /// can't tell a stalled link from a meter that has switched itself off, so a stall costs about 15 s, and a meter
+    /// that's off isn't reconnected over and over. Until the first attempt, the poller keeps asking at the normal
+    /// rate, so a meter woken within 15 s carries on at once. Once a good reading comes, it starts again from the
+    /// first. In the meter's time, so the simulator's speed-up applies.
     /// </summary>
-    public TimeSpan QuietReconnectAfter { get; init; } = TimeSpan.FromMinutes(2);
+    public IReadOnlyList<TimeSpan> QuietReconnectWaits { get; init; } =
+        [TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)];
+
+    /// <summary>The wait before quiet reconnect attempt number <paramref name="made"/> + 1, after <paramref name="made"/> of them.</summary>
+    public static TimeSpan QuietWait(IReadOnlyList<TimeSpan> waits, int made) => waits[Math.Clamp(made, 0, waits.Count - 1)];
+
+    /// <summary>How many reconnect attempts the poller has made since the last good reading because the meter went quiet.</summary>
+    public int QuietReconnects => quietReconnects;
 
     /// <summary>
     /// Time passed in the meter's own terms since a moment: real time for a real meter; for the simulator,
@@ -151,6 +161,7 @@ public sealed class MeterPoller : IDisposable
                 failures = 0;
                 lastGoodAt = clock.Elapsed;
                 attemptAtLastGood = attempts;
+                quietReconnects = 0;
                 if (r.Status != ReadingStatus.Error) Config = meter.LastConfig;
                 if (r is { Status: ReadingStatus.Ok, Celsius: { } c }) LastCelsius = c;
                 readings.Writer.TryWrite(r);
@@ -162,10 +173,10 @@ public sealed class MeterPoller : IDisposable
                 failures++;
                 LastError = ex.Message;
                 LastErrorAt = DateTimeOffset.UtcNow;
-                // Quiet for long enough that the link may be gone after all: try it again, now and then.
-                var quietTooLong = ex is TimeoutException
-                                   && SilentFor >= QuietReconnectAfter
-                                   && MeterTimeSince(lastLinkAttempt, attemptAtLastLink) >= QuietReconnectAfter;
+                // Quiet for long enough that the link may be gone after all: try it again, less often the longer it lasts.
+                var quietTooLong = IsConnected && ex is TimeoutException
+                                   && SilentFor >= QuietWait(QuietReconnectWaits, 0)
+                                   && MeterTimeSince(lastLinkAttempt, attemptAtLastLink) >= QuietWait(QuietReconnectWaits, quietReconnects);
                 var linkDown = !IsConnected
                                || ex is IOException or InvalidOperationException or UnauthorizedAccessException
                                || (ex is not TimeoutException && failures >= 3)
@@ -178,9 +189,26 @@ public sealed class MeterPoller : IDisposable
                     lastLinkAttempt = clock.Elapsed;
                     attemptAtLastLink = attempts;
                     try { meter.Disconnect(); } catch { }
-                    // A meter that doesn't answer (switched off) is retried soon; a failing link backs off further.
-                    var backoff = Math.Min(ex is TimeoutException ? 2 : 10, 2 * failures);
-                    token.WaitHandle.WaitOne(TimeSpan.FromSeconds(backoff / speed));
+                    TimeSpan backoff;
+                    if (quietTooLong)
+                    {
+                        // Reconnect straight away (after a moment for the old link to come down).
+                        quietReconnects++;
+                        backoff = TimeSpan.FromSeconds(2);
+                    }
+                    else if (quietReconnects > 0)
+                    {
+                        // A reconnect after the meter went quiet failed: wait as the quiet schedule says, as a meter
+                        // that's switched off fails every time until it's woken.
+                        backoff = QuietWait(QuietReconnectWaits, quietReconnects);
+                        quietReconnects++;
+                    }
+                    else
+                    {
+                        // A meter that doesn't answer is retried soon; a failing link backs off further.
+                        backoff = TimeSpan.FromSeconds(Math.Min(ex is TimeoutException ? 2 : 10, 2 * failures));
+                    }
+                    token.WaitHandle.WaitOne(backoff / speed);
                     next = clock.Elapsed;
                     continue;
                 }
