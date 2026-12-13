@@ -41,8 +41,12 @@ shows °F), and the raw text the meter sent, which goes into `readings.csv`:
 
 If the meter doesn't answer at all, **throw `TimeoutException`**. The poller then keeps asking at the
 normal rate (a meter that has switched itself off answers again the moment it's woken), and the live
-display warns if it stays quiet for 30 s. Throw `IOException` if the link itself is broken; the poller
-then disconnects and reconnects.
+display warns if it stays quiet for 30 s. After 15 s of quiet it reconnects, in case the link has stalled.
+While the meter stays quiet it tries again after 30 s, then 1 min, then every 2 min
+(`MeterPoller.QuietReconnectWaits`): the app can't tell a stalled link from a meter that's switched off, so
+it doesn't reconnect one that's off over and over. Throw `TimeoutException` from `Connect` too when the
+meter doesn't answer, so a failed reconnect follows the same waits. Throw `IOException` if the link itself is
+broken; the poller then disconnects and reconnects.
 
 ### Optional
 

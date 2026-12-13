@@ -150,7 +150,10 @@ public class AutoPowerOffTests
         for (var i = 0; i < changes.Count; i++)
             Assert.Equal(i % 2 == 0 ? SilenceChange.WentQuiet : SilenceChange.CameBack, changes[i]);
         Assert.True(readings >= 200, $"only {readings} readings");
-        Assert.Equal(0, poller.Reconnects); // 90 s quiet isn't long enough to suspect the link (2 min is)
+        // Each 90 s off gets two reconnects (after 15 s, then 30 s more; the next would be a minute later), and the
+        // simulated meter connects even while off. It carries on when woken all the same.
+        var wentQuiet = changes.Count(c => c == SilenceChange.WentQuiet);
+        Assert.InRange(poller.Reconnects, 1, 2 * wentQuiet + 2);
     }
 
     [Fact]

@@ -54,6 +54,12 @@ class _Readings:
 MIN_SIMULATED_PERIOD = 0.004
 
 
+def quiet_wait(waits: list[float], made: int) -> float:
+    """The wait (seconds) before quiet reconnect attempt number ``made`` + 1, after ``made`` of them
+    (MeterPoller.QuietWait)."""
+    return waits[max(0, min(made, len(waits) - 1))]
+
+
 class MeterPoller:
     def __init__(self, meter: TemperatureMeter, interval_seconds: float, speed: float = 1, connected: bool = False):
         """``speed``: real-time speed-up, for the simulator only."""
@@ -80,8 +86,13 @@ class MeterPoller:
         self.last_celsius: float | None = None
         self.reconnects = 0
         self.read_count = 0
-        #: How long (in the meter's time) it can be quiet, with the link up, before the poller tries reconnecting.
-        self.quiet_reconnect_after = 120.0
+        #: How long (in the meter's time, seconds) the meter can be quiet before the poller reconnects, then how long it
+        #: waits before each attempt after that while the meter stays quiet (the last applies from then on): 15 s,
+        #: 30 s, 1 min, then every 2 min (MeterPoller.QuietReconnectWaits, #67). A stall costs about 15 s, and a meter
+        #: that's switched off isn't reconnected over and over. A good reading starts it again from the first.
+        self.quiet_reconnect_waits: list[float] = [15.0, 30.0, 60.0, 120.0]
+        #: Reconnect attempts since the last good reading, made because the meter went quiet.
+        self.quiet_reconnects = 0
         #: Battery is checked every this many readings (each minute at the usual interval), and on (re)connecting.
         self.battery_every = 60
         #: MIN_SIMULATED_PERIOD, or less for a test that drives the poller itself rather than through the tracker.
@@ -185,6 +196,7 @@ class MeterPoller:
                 failures = 0
                 self._last_good_at = self._elapsed()
                 self._attempt_at_last_good = self._attempts
+                self.quiet_reconnects = 0
                 if r.status != ReadingStatus.Error:
                     self.config = meter.last_config
                 if r.status == ReadingStatus.Ok and r.celsius is not None:
@@ -197,11 +209,14 @@ class MeterPoller:
                 self.last_error = str(ex)
                 self.last_error_at = datetime.now(timezone.utc)
                 timeout = isinstance(ex, TimeoutError)
-                # Quiet for long enough that the link may be gone after all: try it again, now and then.
+                # Quiet for long enough that the link may be gone after all: try it again, less often the longer it lasts.
+                waits = self.quiet_reconnect_waits
                 quiet_too_long = (
-                    timeout
-                    and self.silent_for >= self.quiet_reconnect_after
-                    and self._meter_time_since(self._last_link_attempt, self._attempt_at_last_link) >= self.quiet_reconnect_after
+                    self.is_connected
+                    and timeout
+                    and self.silent_for >= quiet_wait(waits, 0)
+                    and self._meter_time_since(self._last_link_attempt, self._attempt_at_last_link)
+                    >= quiet_wait(waits, self.quiet_reconnects)
                 )
                 link_down = (
                     not self.is_connected
@@ -220,8 +235,18 @@ class MeterPoller:
                         meter.disconnect()
                     except Exception:
                         pass
-                    # A meter that doesn't answer (switched off) is retried soon; a failing link backs off further.
-                    backoff = min(2 if timeout else 10, 2 * failures)
+                    if quiet_too_long:
+                        # Reconnect straight away (after a moment for the old link to come down).
+                        self.quiet_reconnects += 1
+                        backoff: float = 2
+                    elif self.quiet_reconnects > 0:
+                        # A reconnect after the meter went quiet failed: wait as the quiet schedule says, as a meter
+                        # that's switched off fails every time until it's woken.
+                        backoff = quiet_wait(waits, self.quiet_reconnects)
+                        self.quiet_reconnects += 1
+                    else:
+                        # A meter that doesn't answer is retried soon; a failing link backs off further.
+                        backoff = min(2 if timeout else 10, 2 * failures)
                     self._wait(backoff / self._speed)
                     nxt = self._elapsed()
                     continue

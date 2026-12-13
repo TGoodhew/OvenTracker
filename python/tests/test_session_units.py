@@ -409,7 +409,10 @@ def test_the_poller_keeps_asking_while_the_meter_is_off_and_carries_on_when_it_w
     for i, c in enumerate(changes):
         assert c == (SilenceChange.WentQuiet if i % 2 == 0 else SilenceChange.CameBack)
     assert readings >= 200
-    assert poller.reconnects == 0  # 90 s quiet isn't long enough to suspect the link (2 min is)
+    # Each 90 s off gets two reconnects (after 15 s, then 30 s more; the next would be a minute later), and the
+    # simulated meter connects even while off. It carries on when woken all the same.
+    went_quiet = sum(1 for c in changes if c == SilenceChange.WentQuiet)
+    assert 1 <= poller.reconnects <= 2 * went_quiet + 2
 
 
 # Resuming -----------------------------------------------------------------------------------------

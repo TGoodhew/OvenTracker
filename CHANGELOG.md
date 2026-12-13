@@ -6,6 +6,12 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- When a meter goes quiet, the app reconnects after 15 s instead of 2 min (#67). If it stays quiet, the app
+  tries again after 30 s, 1 min, then every 2 min, for failed reconnects too. A stalled Bluetooth link costs
+  about 15 s of readings. A meter that has switched itself off is tried about 7 times in 10 minutes instead of
+  every 10 s or so. A meter woken a few minutes after it switched off can take up to 2 min to be noticed.
+  Has: **both**.
+
 - On Windows, Bluetooth LE meters needn't be paired (#65). The app scans for them for a few seconds and
   connects by address through WinRT. That fixes the EEVblog 121GW, which Windows could never reach before: it
   doesn't bond, so Windows "pairs" it without making the device the old way needs. Paired meters still go the
