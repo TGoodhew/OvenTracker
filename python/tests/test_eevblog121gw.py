@@ -349,6 +349,7 @@ def test_its_auto_power_off_is_known_and_bluetooth_le_needs_bleak():
     assert driver.auto_power_off.default_timeout == timedelta(minutes=30)
     assert not driver.auto_power_off.remote_reads_keep_it_on
     assert any("APO.oF" in step for step in driver.auto_power_off.how_to_turn_off)
+    assert any("each time the meter is switched on" in step for step in driver.auto_power_off.how_to_turn_off)
     # Without bleak: not supported, and every way in says what to install rather than failing.
     assert not ble.is_supported()
     assert "pip install bleak" in ble.not_supported_help() and "./python[ble]" in ble.not_supported_help()

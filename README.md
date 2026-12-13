@@ -415,7 +415,8 @@ OvenTracker.exe run --meter 121gw             # finds the 121GW by itself
 - **The unit flags:** firmware 1.21 and later tell the app whether the meter shows °C or °F. An older meter is
   taken as °C.
 - **Auto power-off:** 30 minutes from the factory. The meter reports whether it's armed, so the app warns only
-  when it is. Turn it off in the meter's setup (APO.oF).
+  when it is. Turn it off in the meter's setup (APO.oF), each time the meter is switched on: on a real 121GW,
+  switching it off turned auto power-off back on.
 - **Battery:** the meter reports only a low-battery flag, not a level, so the reset screen shows no battery
   percentage for it.
 

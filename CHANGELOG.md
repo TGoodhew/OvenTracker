@@ -6,6 +6,9 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- The 121GW's steps for turning off auto power-off now say to do it each time the meter is switched on: on a
+  real 121GW, switching it off turned auto power-off back on. Has: **both**.
+
 - **Fixed:** the 121GW's auto power-off check before a run kept saying it was on after it had been turned off.
   It read the last packet the app had kept, which went stale when the meter dropped the link while its setup
   menu was open. Now it reads a packet from the last second, or waits for the next one. If none comes, the
