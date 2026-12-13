@@ -238,6 +238,7 @@ class Eevblog121GwDriver(MeterDriver):
             "Press SETUP on the meter to enter its setup menu.",
             "Step through the items until the display shows APO.oN.",
             "Change it to APO.oF, then leave setup.",
+            "Do this each time the meter is switched on: switching it off turns auto power-off back on (seen on a real 121GW).",
             "If that doesn't work on your meter, see the auto power-off section of the 121GW manual. Logging to the SD card also keeps it on.",
         ],
         "EEVblog 121GW manual, auto power-off (as relayed by the dmm-tools 121GW write-up; the steps weren't checked against the manual)",

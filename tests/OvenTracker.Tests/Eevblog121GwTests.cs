@@ -288,6 +288,8 @@ public class Eevblog121GwTests
     {
         var driver = MeterDrivers.Find("121gw")!;
         Assert.Equal(TimeSpan.FromMinutes(30), driver.AutoPowerOff!.DefaultTimeout);
+        Assert.Contains(driver.AutoPowerOff.HowToTurnOff, s => s.Contains("APO.oF"));
+        Assert.Contains(driver.AutoPowerOff.HowToTurnOff, s => s.Contains("each time the meter is switched on"));
         Assert.Equal(OperatingSystem.IsWindows() || OperatingSystem.IsLinux(), BleLinks.IsSupported);
         if (OperatingSystem.IsLinux()) Assert.Contains("bluetoothctl", driver.NotFoundHelp);
         // Without Bluetooth (a CI machine, WSL), discovery finds nothing rather than failing.
