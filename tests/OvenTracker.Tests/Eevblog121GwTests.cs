@@ -153,7 +153,6 @@ public class Eevblog121GwTests
         Assert.Equal("121GW", id.Model);
         Assert.Equal("17842121", id.Serial);
         Assert.Equal("ble:C4:BE:84:12:34:56", meter.Location);
-        Assert.Equal(AutoPowerOffState.On, meter.ReadAutoPowerOff().State);
         Assert.True(meter.ReadConfig()!.IsTemperature);
 
         // The first reading is the packet that arrived while connecting; after that, Read waits for a newer one.
@@ -163,8 +162,91 @@ public class Eevblog121GwTests
         Assert.False(reading.IsCompleted);
         link.Send(Packet(5, 0x20, 1812, b15: 0x04));
         Assert.Equal(181.2, (await reading).Celsius!.Value, 6);
-        Assert.Equal(AutoPowerOffState.Off, meter.ReadAutoPowerOff().State);
         Assert.Null(((ITemperatureMeter)meter).ReadBatteryPercent());
+    }
+
+    static Eevblog121GwMeter Connected(FakeLink link, byte b15, TimeSpan timeout)
+    {
+        var meter = new Eevblog121GwMeter(link) { Timeout = timeout };
+        var feeder = Task.Factory.StartNew(() =>
+        {
+            while (!link.Opened) Thread.Sleep(5);
+            link.Send(Packet(5, 0x20, 1800, b15: b15));
+        }, TaskCreationOptions.LongRunning);
+        meter.Connect();
+        feeder.Wait();
+        return meter;
+    }
+
+    /// <summary>Longer than <see cref="Eevblog121GwMeter.FreshFor"/>: the kept packet is stale after it.</summary>
+    static void LetTheKeptPacketGoStale() => Thread.Sleep(Eevblog121GwMeter.FreshFor + TimeSpan.FromMilliseconds(150));
+
+    [Fact]
+    public void AutoPowerOffIsReadFromTheLatestPacket()
+    {
+        var link = new FakeLink();
+        using var meter = Connected(link, b15: 0x06, TimeSpan.FromSeconds(2)); // APO armed, with low battery
+        Assert.Equal(AutoPowerOffState.On, meter.ReadAutoPowerOff().State);
+        link.Send(Packet(5, 0x20, 1800, b15: 0x04)); // turned off in the meter's setup
+        Assert.Equal(AutoPowerOffState.Off, meter.ReadAutoPowerOff().State);
+        Assert.Equal(AutoPowerOffState.Unknown, new Eevblog121GwMeter(new FakeLink()).ReadAutoPowerOff().State); // nothing sent yet
+    }
+
+    [Fact]
+    public async Task AStalePacketIsntUsedForAutoPowerOff()
+    {
+        // Armed when connected; then the meter drops the link (its setup menu), and nothing comes for a while.
+        var link = new FakeLink();
+        using var meter = Connected(link, b15: 0x02, TimeSpan.FromSeconds(2));
+        LetTheKeptPacketGoStale();
+        var asking = Task.Factory.StartNew(meter.ReadAutoPowerOff, TaskCreationOptions.LongRunning);
+        await Task.Delay(100);
+        Assert.False(asking.IsCompleted); // waiting for a new packet, not giving the old one's setting
+        link.Send(Packet(5, 0x20, 1800, b15: 0x00));
+        Assert.Equal(AutoPowerOffState.Off, (await asking).State);
+
+        using var quick = Connected(new FakeLink(), b15: 0x02, TimeSpan.FromMilliseconds(200));
+        LetTheKeptPacketGoStale();
+        Assert.Throws<TimeoutException>(() => quick.ReadAutoPowerOff());
+    }
+
+    /// <summary>A link that sends one packet each time it's opened (or none, once <see cref="Silent"/>), with the meter's APO flag by then.</summary>
+    sealed class ReopeningLink : IBleLink
+    {
+        public byte B15 = 0x02;
+        public bool Silent;
+        public int Opens;
+        public string Address => "C4:BE:84:12:34:56";
+        public void Open(Action<byte[]> received)
+        {
+            Opens++;
+            if (Silent) return;
+            var packet = Packet(5, 0x20, 1800, b15: B15);
+            Task.Factory.StartNew(() => { Thread.Sleep(20); received(packet); }, TaskCreationOptions.LongRunning);
+        }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void TheRunsCheckConnectsAgainWhenTheMeterHasGoneQuiet()
+    {
+        var link = new ReopeningLink();
+        using var meter = new Eevblog121GwMeter(link) { Timeout = TimeSpan.FromMilliseconds(500) };
+        meter.Connect(); // APO armed; then the link goes quiet while the setting is changed to off
+        link.B15 = 0x00;
+        LetTheKeptPacketGoStale();
+        Assert.Equal(AutoPowerOffState.Off, OvenTracker.Commands.RunCommand.ReadAutoPowerOff(meter).State);
+        Assert.Equal(2, link.Opens);
+    }
+
+    [Fact]
+    public void AReconnectNeedsAPacketThatCameOverIt()
+    {
+        var link = new ReopeningLink();
+        using var meter = new Eevblog121GwMeter(link) { Timeout = TimeSpan.FromMilliseconds(300) };
+        meter.Connect();
+        link.Silent = true; // the meter has gone: the packet kept from before mustn't count as an answer
+        Assert.Throws<TimeoutException>(() => meter.Connect());
     }
 
     [Fact]

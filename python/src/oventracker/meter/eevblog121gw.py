@@ -26,6 +26,10 @@ DRIVER_NAME = "121gw"
 DEFAULT_AUTO_POWER_OFF = timedelta(minutes=30)
 
 
+#: How recent (seconds) the kept packet must be to read the auto power-off setting from it: the meter sends about
+#: twice a second (Eevblog121GwMeter.FreshFor).
+FRESH_FOR = 1.0
+
 class Eevblog121GwMeter(TemperatureMeter):
     """An EEVblog 121GW reached over Bluetooth LE. The meter streams its display about twice a second without being
     asked. The app keeps the latest packet, and :meth:`read` waits for a newer one than it last returned, so a slow
@@ -56,9 +60,12 @@ class Eevblog121GwMeter(TemperatureMeter):
 
     def connect(self) -> MeterIdentity:
         self.disconnect()
+        # A packet from before this connection proves nothing: after a reconnect, wait for one that came over it.
+        with self._gate:
+            before = self._received
         self._open = True  # before opening: a link that fails halfway is still closed
         self._link.open(self._on_data)
-        got = self._wait_for_packet(0)
+        got = self._wait_for_packet(before)
         if got is None:
             raise TimeoutError("The 121GW sent no data. Check it's on, and Bluetooth is on (BT on its display).")
         return MeterIdentity("EEVblog", "121GW", got[0].serial, "?")
@@ -111,11 +118,21 @@ class Eevblog121GwMeter(TemperatureMeter):
         return self.read_config()
 
     def read_auto_power_off(self) -> AutoPowerOffSetting:
-        """The meter says whether auto power-off is armed (the APO icon); not how long it's set to."""
+        """The meter says whether auto power-off is armed (the APO icon); not how long it's set to. From a packet of the
+        last FRESH_FOR seconds, or else the next one: the meter may have dropped the link while its setting was changed
+        (its setup menu), leaving the kept packet stale for good. Raises TimeoutError if none comes in time; Unknown if
+        the meter has sent nothing at all (Eevblog121GwMeter.ReadAutoPowerOff)."""
         with self._gate:
-            p = self._latest
+            if self._latest is None:
+                return AutoPowerOffSetting.UNKNOWN
+            fresh = (datetime.now(timezone.utc) - self._latest_time).total_seconds() <= FRESH_FOR
+            p = self._latest if fresh else None
+            seen = self._received
         if p is None:
-            return AutoPowerOffSetting.UNKNOWN
+            got = self._wait_for_packet(seen)
+            if got is None:
+                raise TimeoutError("The 121GW sent nothing to read its auto power-off from.")
+            p = got[0]
         return AutoPowerOffSetting.on(DEFAULT_AUTO_POWER_OFF) if p.auto_power_off_armed else AutoPowerOffSetting.OFF
 
     @property

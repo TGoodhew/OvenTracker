@@ -23,7 +23,7 @@ from oventracker.meter import eevblog121gw_protocol as protocol
 from oventracker.meter.auto_power_off import AutoPowerOffState
 from oventracker.meter.base import MeterException, ReadingStatus
 from oventracker.meter.driver import MeterRequest
-from oventracker.meter.eevblog121gw import Eevblog121GwDriver, Eevblog121GwMeter
+from oventracker.meter.eevblog121gw import FRESH_FOR, Eevblog121GwDriver, Eevblog121GwMeter
 from oventracker.meter.eevblog121gw_protocol import Gw121Assembler, Gw121Packet
 from oventracker.meter.hp34401a import check as hp34401a_check
 from oventracker.meter.resource_spec import ResourceSpec, Transport
@@ -208,8 +208,6 @@ def test_the_meter_connects_and_reads_each_packet_once():
         assert identity.model == "121GW"
         assert identity.serial == "17842121"
         assert meter.location == "ble:C4:BE:84:12:34:56"
-        assert meter.read_auto_power_off().state == AutoPowerOffState.On
-        assert meter.read_auto_power_off().timeout == timedelta(minutes=30)
         assert meter.read_config().is_temperature
         assert meter.low_battery is False
         assert meter.read_low_battery() is False
@@ -224,7 +222,6 @@ def test_the_meter_connects_and_reads_each_packet_once():
         link.send(packet(5, 0x20, 1812, b15=0x05))
         reading.join(2)
         assert result[0].celsius == pytest.approx(181.2, abs=5e-7)
-        assert meter.read_auto_power_off().state == AutoPowerOffState.Off
         assert meter.low_battery is True
         assert meter.read_low_battery() is True  # the flag the poller goes by (#51)
         assert meter.read_battery_percent() is None
@@ -232,6 +229,82 @@ def test_the_meter_connects_and_reads_each_packet_once():
     finally:
         meter.dispose()
     assert not link.opened and link.disposed == 1
+
+
+def _connected(link: FakeLink, b15: int, timeout: float) -> Eevblog121GwMeter:
+    link.on_open = [packet(5, 0x20, 1800, b15=b15)]
+    meter = Eevblog121GwMeter(link, timeout=timeout)
+    meter.connect()
+    return meter
+
+
+def _let_the_kept_packet_go_stale() -> None:
+    time.sleep(FRESH_FOR + 0.15)
+
+
+def test_auto_power_off_is_read_from_the_latest_packet():
+    link = FakeLink()
+    meter = _connected(link, 0x06, 2)  # APO armed, with low battery
+    try:
+        armed = meter.read_auto_power_off()
+        assert armed.state == AutoPowerOffState.On
+        assert armed.timeout == timedelta(minutes=30)
+        link.send(packet(5, 0x20, 1800, b15=0x04))  # turned off in the meter's setup
+        assert meter.read_auto_power_off().state == AutoPowerOffState.Off
+    finally:
+        meter.dispose()
+    assert Eevblog121GwMeter(FakeLink()).read_auto_power_off().state == AutoPowerOffState.Unknown  # nothing sent yet
+
+
+def test_a_stale_packet_isnt_used_for_auto_power_off():
+    # Armed when connected; then the meter drops the link (its setup menu), and nothing comes for a while.
+    link = FakeLink()
+    meter = _connected(link, 0x02, 2)
+    try:
+        _let_the_kept_packet_go_stale()
+        result: list = []
+        asking = threading.Thread(target=lambda: result.append(meter.read_auto_power_off()))
+        asking.start()
+        time.sleep(0.1)
+        assert asking.is_alive()  # waiting for a new packet, not giving the old one's setting
+        link.send(packet(5, 0x20, 1800, b15=0x00))
+        asking.join(2)
+        assert result[0].state == AutoPowerOffState.Off
+    finally:
+        meter.dispose()
+
+    quick = _connected(FakeLink(), 0x02, 0.2)
+    try:
+        _let_the_kept_packet_go_stale()
+        with pytest.raises(TimeoutError):
+            quick.read_auto_power_off()
+    finally:
+        quick.dispose()
+
+
+def test_the_runs_check_connects_again_when_the_meter_has_gone_quiet():
+    from oventracker.commands.run import read_auto_power_off
+
+    link = FakeLink()
+    meter = _connected(link, 0x02, 0.5)  # APO armed; then the link goes quiet while the setting is changed to off
+    link.on_open = [packet(5, 0x20, 1800, b15=0x00)]
+    try:
+        _let_the_kept_packet_go_stale()
+        assert read_auto_power_off(meter).state == AutoPowerOffState.Off
+        assert link.disposed == 1  # connected again
+    finally:
+        meter.dispose()
+
+
+def test_a_reconnect_needs_a_packet_that_came_over_it():
+    link = FakeLink()
+    meter = _connected(link, 0x02, 0.3)
+    link.on_open = []  # the meter has gone: the packet kept from before mustn't count as an answer
+    try:
+        with pytest.raises(TimeoutError):
+            meter.connect()
+    finally:
+        meter.dispose()
 
 
 def test_the_meter_times_out_when_the_stream_stops():
