@@ -828,6 +828,26 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
     }
 
     /// <summary>
+    /// The meter's auto power-off setting, before a run. If the meter has gone quiet (a 121GW drops its link while
+    /// its setup menu is open, where the setting is changed), it's connected again and asked once more. Unknown if
+    /// it still can't say.
+    /// </summary>
+    internal static AutoPowerOffSetting ReadAutoPowerOff(ITemperatureMeter meter)
+    {
+        try { return meter.ReadAutoPowerOff(); }
+        catch (TimeoutException)
+        {
+            try
+            {
+                meter.Connect();
+                return meter.ReadAutoPowerOff();
+            }
+            catch { return AutoPowerOffSetting.Unknown; }
+        }
+        catch { return AutoPowerOffSetting.Unknown; }
+    }
+
+    /// <summary>
     /// Warns, before a run, about a meter that will switch itself off mid-setpoint: when the meter says its
     /// auto power-off is on, or when its driver says it has one and the meter can't say (unless you've
     /// said it's off for this meter before). Returns false if you chose to stop.
@@ -835,11 +855,10 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
     static async Task<bool> CheckAutoPowerOffAsync(IMeterDriver driver, ITemperatureMeter meter, MeterIdentity identity, AppSettings settings, bool yes, CancellationToken ct)
     {
         var key = $"{driver.Name}:{identity.Serial}";
-        AutoPowerOffSetting Read()
-        {
-            try { return meter.ReadAutoPowerOff(); } catch { return AutoPowerOffSetting.Unknown; }
-        }
-        var setting = Read();
+        var setting = ReadAutoPowerOff(meter);
+        // Whether this meter says, as opposed to a driver that can't ask it: then "check again" is offered even
+        // when one read fails (the meter still in its setup menu, say).
+        var meterSays = setting.State != AutoPowerOffState.Unknown;
         while (true)
         {
             var warning = AutoPowerOffAdvice.For(driver.AutoPowerOff, setting, settings.IsAutoPowerOffTurnedOff(key));
@@ -872,7 +891,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             const string checkAgain = "I've changed it: check again";
             const string carryOn = "Carry on anyway (the display will say if the meter switches off)";
             const string stop = "Stop";
-            var choices = setting.State == AutoPowerOffState.Unknown ? new[] { turnedOff, carryOn, stop } : new[] { checkAgain, carryOn, stop };
+            var choices = meterSays ? new[] { checkAgain, carryOn, stop } : new[] { turnedOff, carryOn, stop };
             var choice = await new SelectionPrompt<string>().Title("Auto power-off:").AddChoices(choices).ShowAsync(AnsiConsole.Console, ct);
             AnsiConsole.MarkupLine($"Auto power-off: [bold]{Markup.Escape(choice)}[/]");
             switch (choice)
@@ -882,7 +901,8 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                     settings.Save();
                     return true;
                 case checkAgain:
-                    setting = Read();
+                    setting = ReadAutoPowerOff(meter);
+                    meterSays |= setting.State != AutoPowerOffState.Unknown;
                     continue;
                 case stop:
                     return false;

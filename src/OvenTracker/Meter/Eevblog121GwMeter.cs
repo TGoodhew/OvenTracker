@@ -24,9 +24,15 @@ public sealed class Eevblog121GwMeter(IBleLink link) : ITemperatureMeter
     /// <summary>How many packets have arrived: for tests and the status line.</summary>
     public long PacketsReceived { get { lock (gate) return received; } }
 
+    /// <summary>How recent the kept packet must be to read the auto power-off setting from it: the meter sends about twice a second.</summary>
+    public static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(1);
+
     public MeterIdentity Connect()
     {
         Disconnect();
+        // A packet from before this connection proves nothing: after a reconnect, wait for one that came over it.
+        long before;
+        lock (gate) before = received;
         try { link.Open(OnData); }
         catch
         {
@@ -34,7 +40,7 @@ public sealed class Eevblog121GwMeter(IBleLink link) : ITemperatureMeter
             throw;
         }
         open = true;
-        var (p, _) = WaitForPacket(0) ?? throw new TimeoutException("The 121GW sent no data. Check it's on, and Bluetooth is on (BT on its display).");
+        var (p, _) = WaitForPacket(before) ?? throw new TimeoutException("The 121GW sent no data. Check it's on, and Bluetooth is on (BT on its display).");
         return new MeterIdentity("EEVblog", "121GW", p.Serial, "?");
     }
 
@@ -97,12 +103,24 @@ public sealed class Eevblog121GwMeter(IBleLink link) : ITemperatureMeter
 
     public MeterConfig? LastConfig => ReadConfig();
 
-    /// <summary>The meter says whether auto power-off is armed (the APO icon); not how long it's set to.</summary>
+    /// <summary>
+    /// The meter says whether auto power-off is armed (the APO icon); not how long it's set to. From a packet of the
+    /// last <see cref="FreshFor"/>, or else the next one: the meter may have dropped the link while its setting was
+    /// changed (its setup menu), leaving the kept packet stale for good. Throws <see cref="TimeoutException"/> if
+    /// none comes in time; Unknown if the meter has sent nothing at all.
+    /// </summary>
     public AutoPowerOffSetting ReadAutoPowerOff()
     {
         Gw121Packet? p;
-        lock (gate) p = latest;
-        return p is null ? AutoPowerOffSetting.Unknown : p.AutoPowerOffArmed ? AutoPowerOffSetting.On(Eevblog121GwDriver.DefaultAutoPowerOff) : AutoPowerOffSetting.Off;
+        long seen;
+        lock (gate)
+        {
+            if (latest is null) return AutoPowerOffSetting.Unknown;
+            p = DateTimeOffset.UtcNow - latestTime <= FreshFor ? latest : null;
+            seen = received;
+        }
+        p ??= (WaitForPacket(seen) ?? throw new TimeoutException("The 121GW sent nothing to read its auto power-off from.")).Packet;
+        return p.AutoPowerOffArmed ? AutoPowerOffSetting.On(Eevblog121GwDriver.DefaultAutoPowerOff) : AutoPowerOffSetting.Off;
     }
 
     /// <summary>

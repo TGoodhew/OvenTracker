@@ -6,6 +6,12 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- **Fixed:** the 121GW's auto power-off check before a run kept saying it was on after it had been turned off.
+  It read the last packet the app had kept, which went stale when the meter dropped the link while its setup
+  menu was open. Now it reads a packet from the last second, or waits for the next one. If none comes, the
+  check connects again, and "check again" stays offered. Also fixed: reconnecting to a 121GW waits for a packet
+  over the new link, not one from before it. Has: **both**.
+
 - When a meter goes quiet, the app reconnects after 15 s instead of 2 min (#67). If it stays quiet, the app
   tries again after 30 s, 1 min, then every 2 min, for failed reconnects too. A stalled Bluetooth link costs
   about 15 s of readings. A meter that has switched itself off is tried about 7 times in 10 minutes instead of

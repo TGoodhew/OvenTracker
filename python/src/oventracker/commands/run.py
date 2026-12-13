@@ -361,6 +361,22 @@ def _status(text: str, work: Callable[[Callable[[str], None]], Any]) -> Any:
     return work(lambda t: c.print(t))
 
 
+def read_auto_power_off(meter: TemperatureMeter) -> AutoPowerOffSetting:
+    """The meter's auto power-off setting, before a run. If the meter has gone quiet (a 121GW drops its link while its
+    setup menu is open, where the setting is changed), it's connected again and asked once more. Unknown if it still
+    can't say (RunCommand.ReadAutoPowerOff)."""
+    try:
+        return meter.read_auto_power_off()
+    except TimeoutError:
+        try:
+            meter.connect()
+            return meter.read_auto_power_off()
+        except Exception:
+            return AutoPowerOffSetting.UNKNOWN
+    except Exception:
+        return AutoPowerOffSetting.UNKNOWN
+
+
 def _check_auto_power_off(
     driver: MeterDriver, meter: TemperatureMeter, identity: Any, settings: AppSettings, yes: bool, token: CancellationToken
 ) -> bool:
@@ -374,13 +390,10 @@ def _check_auto_power_off(
     c = ui.get()
     key = f"{driver.name}:{identity.serial}"
 
-    def read() -> AutoPowerOffSetting:
-        try:
-            return meter.read_auto_power_off()
-        except Exception:
-            return AutoPowerOffSetting.UNKNOWN
-
-    setting = read()
+    setting = read_auto_power_off(meter)
+    # Whether this meter says, as opposed to a driver that can't ask it: then "check again" is offered even when one
+    # read fails (the meter still in its setup menu, say).
+    meter_says = setting.state != AutoPowerOffState.Unknown
     while True:
         warning = advice_for(driver.auto_power_off, setting, settings.is_auto_power_off_turned_off(key))
         if warning is None:
@@ -414,7 +427,7 @@ def _check_auto_power_off(
         check_again = "I've changed it: check again"
         carry_on = "Carry on anyway (the display will say if the meter switches off)"
         stop = "Stop"
-        choices = [turned_off, carry_on, stop] if setting.state == AutoPowerOffState.Unknown else [check_again, carry_on, stop]
+        choices = [check_again, carry_on, stop] if meter_says else [turned_off, carry_on, stop]
         choice = prompts.selection("Auto power-off:", choices, token=token)
         c.print(f"Auto power-off: [bold]{ui.escape(choice)}[/]")
         if choice == turned_off:
@@ -422,7 +435,8 @@ def _check_auto_power_off(
             settings.save()
             return True
         if choice == check_again:
-            setting = read()
+            setting = read_auto_power_off(meter)
+            meter_says = meter_says or setting.state != AutoPowerOffState.Unknown
             continue
         return choice != stop
 
