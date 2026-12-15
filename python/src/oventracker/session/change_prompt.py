@@ -71,8 +71,10 @@ def view(
     f: UnitFormatter,
     oven_c: float | None,
     battery_percent: float | None,
+    reminder: str | None = None,
 ) -> Any:
-    """The prompt as the live display draws it."""
+    """The prompt as the live display draws it. ``reminder``: a line under the setting, e.g. to check the oven's
+    convection conversion is off."""
     from rich import box
 
     from ..ui import battery_text
@@ -85,6 +87,8 @@ def view(
     parts.append(markup(f"[bold]{escape(heading)}[/]"))
     for line in big:
         parts.append(FigletText(for_figlet(line), "orange1"))
+    if reminder is not None:
+        parts.append(markup(f"[bold][yellow]{escape(reminder)}[/][/]"))
     battery = battery_text.markup(battery_percent)
     parts.append(
         markup(
@@ -106,9 +110,12 @@ class ChangePrompt:
         self._remind_every = remind_every_seconds
         self._token = token
 
-    def ask(self, heading: str, mode_name: str, setpoint_c: float, done: str | None, wait_offer: str | None) -> ChangeChoice:
+    def ask(
+        self, heading: str, mode_name: str, setpoint_c: float, done: str | None, wait_offer: str | None, reminder: str | None = None
+    ) -> ChangeChoice:
         """``heading``: "SET THE OVEN TO" or "CHANGE THE OVEN TO". ``done``: what was just finished. ``wait_offer``:
-        if the oven should cool first, what W offers."""
+        if the oven should cool first, what W offers. ``reminder``: a line to show under the setting, e.g. to check the
+        oven's convection conversion is off."""
         from ..ui.console import escape
 
         keys = "[bold]Enter[/] it's set and started: track it   [bold]S[/] skip this setpoint   [bold]F[/] finish the session" + (
@@ -129,7 +136,7 @@ class ChangePrompt:
             return None
 
         # The mode and the temperature on lines of their own, so neither wraps in a narrow window.
-        result = self._wait_for_key(f"{heading} {mode_name.upper()} {temp}", heading, [mode_name.upper(), temp], done, keys, choose)
+        result = self._wait_for_key(f"{heading} {mode_name.upper()} {temp}", heading, [mode_name.upper(), temp], done, keys, choose, reminder)
         return result if result is not None else ChangeChoice.Finish
 
     def ask_to_set_adjustment(self, done: str, to_text: str) -> bool:
@@ -159,7 +166,14 @@ class ChangePrompt:
         )
 
     def _wait_for_key(
-        self, note: str, heading: str, big: list[str], done: str | None, keys: str, choose: Callable[[str], T | None]
+        self,
+        note: str,
+        heading: str,
+        big: list[str],
+        done: str | None,
+        keys: str,
+        choose: Callable[[str], T | None],
+        reminder: str | None = None,
     ) -> T | None:
         from ..ui import console as ui
         from ..ui.keys import KEYS, upper
@@ -176,7 +190,9 @@ class ChangePrompt:
             return (datetime.now(timezone.utc) - started).total_seconds()
 
         def render() -> Any:
-            return view(heading, big, done, keys, since(), self._remind_every, self._f, self._poller.last_celsius, self._poller.battery_percent)
+            return view(
+                heading, big, done, keys, since(), self._remind_every, self._f, self._poller.last_celsius, self._poller.battery_percent, reminder
+            )
 
         def remind() -> bool:
             nonlocal reminded
@@ -196,6 +212,8 @@ class ChangePrompt:
                 if done is not None:
                     plain_print(console, done)
                 console.print(f"[bold]>>> {ui.escape(heading)} {ui.escape(' '.join(big))}[/]")
+                if reminder is not None:
+                    console.print(f"[yellow]{ui.escape(reminder)}[/]")
                 console.print(keys)
                 while not token.is_cancellation_requested and choice is None:
                     while KEYS.available() and choice is None:

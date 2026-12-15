@@ -340,10 +340,9 @@ def replay(csv_path: str, options: AnalysisOptions, plan: list[TestPoint] | None
             continue
         mode = _parse_mode(f[2])
         sp = _parse_float(f[3])
-        if plan is not None:
-            planned = next((p for p in plan if p.index == index), None)
-            if planned is not None and abs(planned.setpoint_c - sp) < 0.001:
-                sp = planned.setpoint_c
+        planned = next((p for p in plan if p.index == index), None) if plan is not None else None
+        if planned is not None and abs(planned.setpoint_c - sp) < 0.001:
+            sp = planned.setpoint_c
         elapsed = _try_float(f[4])
         if elapsed is None:
             elapsed = 0.0
@@ -359,8 +358,9 @@ def replay(csv_path: str, options: AnalysisOptions, plan: list[TestPoint] | None
                     reset_pending = False
                     started_warm = warm_pending
                     warm_pending = False
-                state["point"] = TestPoint(index, mode, sp)
-                state["analyzer"] = SetpointAnalyzer(sp, options)
+                # A convection conversion the plan records is part of the point: the oven aimed below the setting.
+                state["point"] = TestPoint(index, mode, sp, conversion_c=planned.conversion_c if planned is not None else None)
+                state["analyzer"] = SetpointAnalyzer(state["point"].target_c, options)
             elif ev == "preheat-signal":
                 if state["analyzer"] is not None:
                     state["analyzer"].mark_preheat_signal()

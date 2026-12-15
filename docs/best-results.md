@@ -74,8 +74,12 @@ The app remembers the oven, so you only need to give it once.
 
 - **Turn off automatic convection conversion** (*Auto Recipe Conversion*, *Convect Conversion*). With it on,
   the oven quietly sets convection about 25 °F lower than you asked, and every convection result looks 25 °F
-  cold. The oven's profile gives the steps, and the app repeats them before the run. On the PHS925: hold BAKE
-  and BROIL HI/LO until **SF**, touch CONVECTION COOK until **CON OFF**, then touch START.
+  cold. Before a run with convection, the app asks whether it's off, with the steps from the oven's profile, and
+  each convection prompt reminds you. On the PHS925: hold BAKE and BROIL HI/LO until **SF**, touch CONVECTION
+  COOK until **CON OFF**, then touch START. If you leave it on, say so: the app measures convection against
+  what the oven aims at instead. For a run made with it on that didn't say, `analyze --conversion-was-on 2,4`
+  (the convection setpoints' numbers, or `all`) corrects it, and the report says when convection is so much
+  colder than bake that it may be the conversion.
 - **Find out the adjustment set now** (the PHS925: hold BROIL HI/LO and BAKE until **SF**, touch BAKE, read
   the signed number, touch START). The app asks for it at the start; 0 if it has never been changed. With it,
   the report says exactly what to set, not just how much to change it by.
@@ -182,7 +186,7 @@ OvenTracker analyze "<characterisation folder>" "<this run's folder>"
 | The door is opened during a setpoint | A dip, then a slow recovery: the mean is off | Press **R R** to restart that setpoint. |
 | The probe touches a rack or wall | It reads the metal, not the air | Hang it free, in the centre. |
 | The meter switches itself off | Gaps in the readings | Turn auto power-off off (step 1). |
-| Convection conversion is on | Convection looks about 25 °F cold | Turn it off (step 4). |
+| Convection conversion is on | Convection looks about 25 °F cold | Turn it off (step 4), or `analyze --conversion-was-on`. |
 | The oven was changed but the setting wasn't (or vice versa) | The wrong setpoint is measured | The app asks if the oven isn't heading for the new setting; restart with **R R**. |
 | A warm start | The first setpoint's time to temperature isn't from cold | Press **W** and let it cool, or accept *started warm* (its mean is still good). |
 | The wrong probe assumed | *How far to trust it* is too optimistic | Give `--probe`. |

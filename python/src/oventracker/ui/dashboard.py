@@ -15,6 +15,7 @@ from ..analysis.setpoint_analyzer import Eta, PointPhase, SetpointAnalyzer, Unit
 from ..analysis.session_summary import TestPoint
 from ..meter.base import ReadingStatus
 from ..netfmt import fixed, net_ceiling
+from ..session.report import aims_at
 from ..units import UnitFormatter, mode_name
 from . import battery_text, braille_plot
 from .console import escape
@@ -128,7 +129,7 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
     # Header: where we are and what the oven is doing.
     latest = a.latest_c
     current = (
-        f"[bold]{f.T(latest)}[/]  {offset_markup(latest - a.setpoint_c, m.tolerance_c, f)} vs setting"
+        f"[bold]{f.T(latest)}[/]  {offset_markup(latest - a.setpoint_c, m.tolerance_c, f)} vs {'what it aims at' if m.point.conversion_on else 'setting'}"
         if latest is not None
         else "[grey]waiting for a reading…[/]"
     )
@@ -143,7 +144,7 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
         status = ""
     header = rows(
         markup(
-            f"[bold][orange1]{mode_name(m.point.mode).upper()} {escape(f.setpoint(m.point.setpoint_c))}[/][/]"
+            f"[bold][orange1]{mode_name(m.point.mode).upper()} {escape(f.setpoint(m.point.setpoint_c) + aims_at(m.point, f))}[/][/]"
             f"   [grey]setpoint {m.point.index} of {m.point_count}   elapsed {clock(now)}[/]"
         ),
         markup(f"{current}   [bold][red]{escape(m.alert)}[/][/]" if m.alert is not None else f"{current}{status}"),

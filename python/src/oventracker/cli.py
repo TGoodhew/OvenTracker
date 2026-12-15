@@ -94,6 +94,7 @@ RUN = SHARED + [
     Opt("--sim-forget", "N", "int", "sim_forget", "With --simulate, leave the simulated oven at its old setting for setpoint N, as if you'd forgotten to change it.", hidden=True),
     Opt("--sim-apo", "MINUTES", "float", "sim_apo", "With --simulate, give the simulated meter an auto power-off after this many minutes (it wakes 2 minutes later).", hidden=True),
     Opt("--sim-battery", "MINUTES", "float", "sim_battery", "With --simulate, make the simulated meter's battery run down over this many minutes, its readings going wrong near the end; the app pauses for a swap.", hidden=True),
+    Opt("--conversion", "OFF|ON", "str", "conversion", "Whether the oven's own convection conversion (which lowers convection settings by itself, often by 25 °F) is off or on, so the app doesn't ask. With it on, convection is measured against what the oven aims at."),
     Opt("-y|--yes", None, "flag", "yes", "Don't ask: start at once and begin each setpoint straight away (mainly for --simulate)."),
 ]
 
@@ -117,6 +118,8 @@ ANALYZE = SHARED + [
     Opt("--tolerance", "DEG", "float", "tolerance", "Judge against a different tolerance, in the oven's unit."),
     Opt("--min-cycles", "N", "int", "min_cycles"),
     Opt("-o|--out", "DIR", "str", "out", "Folder for the report and results. Default: the (latest) run's own folder."),
+    Opt("--conversion-was-on", "LIST", "str", "conversion_was_on", "The oven's convection conversion was on for these convection setpoints (their numbers in the run's plan, e.g. 2,4, or all): measure them against what the oven was aiming at, the setting less the conversion (the oven profile's, or 25 °F)."),
+    Opt("--conversion-was-off", "LIST", "str", "conversion_was_off", "The oven's convection conversion was off for these convection setpoints (numbers, or all), whatever the run recorded."),
     Opt("--save-gains", None, "flag", "save_gains", "Save the gains measured by these runs (the same setpoints at different adjustments) to the oven's profile (--oven), so later runs use them."),
 ]
 

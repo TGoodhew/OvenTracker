@@ -30,7 +30,7 @@ from ..session.change_prompt import ChangeChoice, ChangePrompt, should_ask
 from ..session.meter_poller import MeterPoller
 from ..session.point_tracker import PointOutcome, PointTracker
 from ..session.recording import RunRecorder, SessionInfo, replay
-from ..session.report import PEAK_ABOVE_SETPOINT_C, Report, verdict_text
+from ..session.report import PEAK_ABOVE_SETPOINT_C, TYPICAL_CONVERSION_C, Report, aims_at, conversion_for, verdict_text
 from ..session.reset_waiter import ResetOutcome, ResetTarget, ResetWaiter, target_for
 from ..units import OvenMode, TempUnit, UnitFormatter, mode_name, parse_unit
 from .analyze import load as load_run
@@ -68,6 +68,7 @@ class RunSettings(SharedSettings):
     sim_forget: int | None = None
     sim_apo: float | None = None
     sim_battery: float | None = None
+    conversion: str | None = None
     yes: bool = False
 
     def validate(self) -> str | None:
@@ -114,6 +115,8 @@ class RunSettings(SharedSettings):
             return "--redo goes with --resume: it measures setpoints of a saved run again."
         if self.redo is not None and parse_indexes(self.redo) is None:
             return "--redo must be setpoint numbers or ranges, e.g. 5-8 or 5,7."
+        if self.conversion is not None and parse_on_off(self.conversion) is None:
+            return "--conversion must be off or on."
         if self.setpoints is not None and parse_numbers(self.setpoints) is None:
             return "--setpoints must be numbers, e.g. 350,400,450."
         return None
@@ -158,6 +161,12 @@ def parse_modes(text: str) -> list[OvenMode] | None:
         if m not in seen:
             seen.append(m)
     return seen
+
+
+def parse_on_off(text: str) -> bool | None:
+    """off or on (also no or yes, false or true), or None."""
+    t = text.strip().lower()
+    return True if t in ("on", "yes", "true") else False if t in ("off", "no", "false") else None
 
 
 def parse_numbers(text: str) -> list[float] | None:
@@ -315,6 +324,73 @@ def convection_note(oven: OvenProfile, f: UnitFormatter) -> str:
     return "• If your oven lowers convection temperatures automatically (e.g. by 25 °F), turn that off, or enter the temperature it actually targets.\n"
 
 
+def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: CancellationToken | None = None) -> float | None:
+    """Before a run with convection: is the oven's convection conversion off? Shows how to turn it off, and asks again
+    when not sure, if the oven's profile says how; otherwise not sure is taken as not known. The conversion in effect:
+    0 when off, ``amount_c`` when on, None when not known."""
+    from rich import box
+
+    from ..ui import console as ui
+    from ..ui import prompts
+    from ..ui.widgets import Panel, markup
+
+    c = ui.get()
+    known = not oven.is_generic
+    what = (
+        f"The {oven.name} lowers convection settings by about {f.span(amount_c, 0)} by itself (its convection conversion), and still shows the temperature you entered."
+        if known
+        else f"Many ovens lower convection settings by themselves (often by {f.span(amount_c, 0)}), and still show the temperature you entered."
+    )
+    steps_list = oven.how_to_turn_off_conversion
+    steps = (
+        f"To turn it off on the {oven.name}: {' '.join(f'{i + 1}. {x}' for i, x in enumerate(steps_list))}" if steps_list and known else None
+    )
+    c.print(
+        Panel(
+            markup(ui.escape(what) + " For a true measurement of convection it should be [bold]off[/]." + ("" if steps is None else "\n" + ui.escape(steps))),
+            header="[yellow]Convection conversion[/]",
+            border=box.ROUNDED,
+            border_style="yellow",
+        )
+    )
+    labels = {
+        "off": "Yes, it's off" if known else "Yes, it's off, or the oven doesn't have one",
+        "on": f"No, it's on, and I'm leaving it on (the app allows for {f.span(amount_c, 0)})",
+        "not sure": "Not sure",
+    }
+    title = f"Is the {oven.name}'s convection conversion off?" if known else "Is the oven's convection conversion off (or does it have none)?"
+    while True:
+        answer = prompts.selection(title, list(labels), lambda a: labels[a], token)
+        if answer == "off":
+            c.print("Convection conversion: [bold]off[/].")
+            return 0.0
+        if answer == "on":
+            c.print(
+                f"Convection conversion: [bold]on[/]. Convection is measured against what the oven aims at, {ui.escape(f.span(amount_c, 0))} below the setting. "
+                "[grey]For a characterisation it's better off.[/]"
+            )
+            return amount_c
+        if steps is None:
+            c.print(
+                "[yellow]Convection conversion: not known.[/] Your oven's manual says whether it has one and how to turn it off. "
+                "If the report finds convection much colder than bake, it may be the conversion."
+            )
+            return None
+        c.print(f"[grey]To check it: {ui.escape(steps)}[/]")
+
+
+def conversion_reminder(oven: OvenProfile, conversion_c: float | None, point: TestPoint, f: UnitFormatter) -> str | None:
+    """The line under a convection prompt about the oven's conversion: to turn it off, or that it's allowed for."""
+    if conversion_for(oven) is None:
+        return None
+    if conversion_c is not None and conversion_c > 0:
+        return f"Convection conversion on: the oven aims at {f.setpoint(point.setpoint_c - conversion_c)}, and the app allows for it."
+    name = "the oven's" if oven.is_generic else f"the {oven.name}'s"
+    steps_list = oven.how_to_turn_off_conversion
+    steps = f" To turn it off: {' '.join(f'{i + 1}. {x}' for i, x in enumerate(steps_list))}" if steps_list and not oven.is_generic else ""
+    return f"Check {name} convection conversion is off.{steps}"
+
+
 def _missing_without_terminal(s: RunSettings) -> str | None:
     """Without a terminal nothing can be asked, so a new run needs these given. None if nothing is missing."""
     if s.resume is not None:
@@ -335,7 +411,7 @@ def _drain_idle(poller: MeterPoller, recorder: RunRecorder) -> list[MeterReading
 def _done(report: Report, r: PointResult) -> str:
     """One line on a finished setpoint, for the prompt."""
     f = report.f
-    name = f"{mode_name(r.point.mode)} {f.setpoint(r.point.setpoint_c)}"
+    name = f"{mode_name(r.point.mode)} {f.setpoint(r.point.setpoint_c)}{aims_at(r.point, f)}"
     off = r.metrics.offset_c
     if off is not None:
         return f"{name} is done: {f.T(r.metrics.mean_c)} ({f.D(off)}), {verdict_text(judge(r.metrics, report.info.tolerance_c))}."  # type: ignore[arg-type]
@@ -707,6 +783,18 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         meter.dispose()
         return 0
 
+    # The oven's convection conversion: asked about when convection is to be measured, unless --conversion says.
+    conversion_amount_c = conversion_for(oven_profile)
+    conversion_given = parse_on_off(s.conversion) if s.conversion is not None else None
+    will_ask_conversion = (
+        conversion_given is None
+        and conversion_amount_c is not None
+        and not driver.is_simulation
+        and not s.yes
+        and interactive
+        and any(p.mode == OvenMode.Convection for p in todo)
+    )
+
     # 3. Explain, then go.
     c.print(
         Panel(
@@ -716,7 +804,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
                 "• Check the thermocouple's insulation is rated for your highest setpoint.\n"
                 "• Leave the door shut while a setpoint is being measured. If it gets opened, press [bold]R[/] twice to restart that setpoint.\n"
                 "• When the oven beeps or shows it is preheated, press [bold]P[/]: the report shows how true that signal was.\n"
-                + (convection_note(oven_profile, f) if OvenMode.Convection in modes else "")
+                + (convection_note(oven_profile, f) if any(p.mode == OvenMode.Convection for p in todo) and not will_ask_conversion else "")
                 + "\n[bold]How long it takes[/]\n"
                 f"The app finds when the oven has settled, then measures whole thermostat cycles until the mean is known to ±{ui.escape(f.span(options.precision_c))} (at least {options.min_cycles} cycles). "
                 "It learns your oven's cycle as it goes and shows the time left. As a rough guide, the first setpoint from cold takes about an hour and each one after it 20–45 min."
@@ -756,6 +844,19 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
                 border_style="red" if over else "yellow",
             )
         )
+
+    # For each convection setpoint this sitting measures: the conversion confirmed off (0), on (by how much), or not
+    # known. Not asked (no terminal, --yes, the simulator) and not given: it stays not known. Each convection setpoint
+    # is marked with it as its measuring starts (an earlier attempt of one to be measured again keeps its own until then).
+    conversion_c: float | None
+    if conversion_given is False:
+        conversion_c = 0.0
+    elif conversion_given is True:
+        conversion_c = conversion_amount_c if conversion_amount_c is not None else TYPICAL_CONVERSION_C
+    elif will_ask_conversion:
+        conversion_c = ask_conversion(oven_profile, conversion_amount_c, f, token)  # type: ignore[arg-type]
+    else:
+        conversion_c = None
 
     # A warm oven at the start of a new session: the first setpoint is meant to start from cold.
     assumed = ambient_c if ambient_c is not None else ASSUMED_AMBIENT_C
@@ -1039,7 +1140,10 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
                                 )
                             else:
                                 heading = "SET THE OVEN TO" if first_prompt else "CHANGE THE OVEN TO"
-                            choice = prompt.ask(heading, mode_name(point.mode), point.setpoint_c, st["last_done"], wait_offer)
+                            choice = prompt.ask(
+                                heading, mode_name(point.mode), point.setpoint_c, st["last_done"], wait_offer,
+                                conversion_reminder(oven_profile, conversion_c, point, f) if point.mode == OvenMode.Convection else None,
+                            )
                         if choice != ChangeChoice.Wait:
                             break
 
@@ -1065,8 +1169,16 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
                         continue
                     first_prompt = False
 
+                    if point.mode == OvenMode.Convection and conversion_c is not None:
+                        # This setpoint is measured with the conversion as it is now: saved with the plan before it starts.
+                        point = replace(point, conversion_c=conversion_c)
+                        todo[ti] = point
+                        st["plan"] = [point if p.index == point.index else p for p in st["plan"]]
+                        st["info"] = replace(st["info"], plan=st["plan"])
+                        recorder.update_session(st["info"])
+                    # The simulated oven aims where a real one would: below the setting when its conversion is on.
                     if s.sim_forget != point.index and oven is not None:
-                        oven.set_oven(point.mode, point.setpoint_c)
+                        oven.set_oven(point.mode, point.target_c)
                     idle = _drain_idle(poller, recorder)
                     if st["after_reset"]:
                         recorder.note(recorder.now, "reset")

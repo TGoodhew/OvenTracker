@@ -14,15 +14,42 @@ from ..analysis.adjustment_advisor import (
     AdjustObjective,
     AdjustPoint,
     advise,
+    setpoint_key,
 )
-from ..analysis.session_summary import PointResult, Verdict, by_mode, compare, judge, judge_offset
+from ..analysis.session_summary import PointResult, TestPoint, Verdict, by_mode, compare, judge, judge_offset
 from ..analysis.setpoint_analyzer import CompletionReason, PointMetrics, UnitKind
 from ..jsonio import NEWLINE
 from ..netfmt import custom, fixed, round_even
-from ..units import TempUnit, UnitFormatter, mode_name
+from ..units import OvenMode, TempUnit, UnitFormatter, mode_name
 
 if TYPE_CHECKING:
     from .recording import SessionInfo
+
+TYPICAL_CONVERSION_C = 25 / 1.8
+"""The usual convection conversion, 25 °F."""
+
+SUSPECT_CONVERSION_SHARE = 0.8
+"""How much colder than bake convection has to be, as a share of the conversion, for the report to say it may be the
+conversion: 0.8, so 20 °F of a 25 °F conversion."""
+
+
+def aims_at(p: TestPoint, f: UnitFormatter) -> str:
+    """After a setting, when the oven's convection conversion was on for it: what the oven really aimed at, e.g.
+    " (conversion on: aims at 325 °F)". Empty otherwise."""
+    return f" (conversion on: aims at {f.setpoint(p.target_c)})" if p.conversion_on else ""
+
+
+def conversion_for(oven: "ovens.OvenProfile | None") -> float | None:
+    """How far the oven's convection conversion lowers a setting: its profile's, or 25 °F (14 °C), the usual amount,
+    when the profile doesn't say. None when the profile says it has none."""
+    return TYPICAL_CONVERSION_C if oven is None or oven.is_generic else oven.convection_conversion_c
+
+
+def and_list(items: Iterable[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    items = list(items)
+    return "".join(items) if len(items) <= 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
 
 PEAK_ABOVE_SETPOINT_C = 25 / 1.8
 """How far the oven's first peak and swing take it above a setpoint, roughly (RunCommand.PeakAboveSetpointC)."""
@@ -102,6 +129,7 @@ class Report:
             session_adj = info.adjustment_c if info.adjustment_c is not None else 0.0
             setpoint = (
                 f.setpoint(r.point.setpoint_c)
+                + aims_at(r.point, f)
                 + (f" (adj {self.adjustment(adj)})" if adj is not None and adj != session_adj else "")
                 + (" (after a reset)" if r.after_reset else "")
                 + (" (started warm)" if r.started_warm else "")
@@ -190,6 +218,50 @@ class Report:
             else:
                 yield f"At {f.setpoint(c.setpoint_c)}, bake and convection are the same within the measurement's uncertainty ({f.D(c.delta_mean_c)})."
 
+        conversion = self.conversion_finding()
+        if conversion is not None:
+            yield conversion
+
+    def conversion_finding(self) -> str | None:
+        """About the oven's convection conversion: the setpoints measured with it on, or, when no one confirmed it off,
+        a convection that's colder than bake by much of the conversion, which may be the conversion. None when neither."""
+        f = self.f
+        info = self.info
+        name = f"the {info.oven.name}'s" if info.oven is not None and not info.oven.is_generic else "the oven's"
+        on = [r for r in self.results if r.point.mode == OvenMode.Convection and r.point.conversion_on]
+        if on:
+            which = and_list(f"{f.setpoint(r.point.setpoint_c)} (aiming at {f.setpoint(r.point.target_c)})" for r in on)
+            one = len(on) == 1
+            return (
+                f"Convection {which} {'was' if one else 'were'} measured with {name} convection conversion on, so "
+                f"{'its offset is' if one else 'their offsets are'} against what the oven was aiming at, not the setting. "
+                f"For a characterisation, turn the conversion off and measure {'it' if one else 'them'} again."
+            )
+        k = conversion_for(info.oven)
+        if info.driver == "simulated" or k is None:  # meter.simulated.DRIVER_NAME
+            return None  # a simulated oven has no conversion; and an oven that has none says so in its profile
+        suspect = [
+            c
+            for c in compare(self.results)
+            if c.significant
+            and c.delta_mean_c <= -SUSPECT_CONVERSION_SHARE * k
+            and any(
+                r.point.mode == OvenMode.Convection
+                and r.point.conversion_c is None
+                and setpoint_key(r.point.setpoint_c) == setpoint_key(c.setpoint_c)
+                for r in self.results
+            )
+        ]
+        if not suspect:
+            return None
+        where = and_list(f.setpoint(c.setpoint_c) for c in suspect)
+        return (
+            f"Convection is much colder than bake at {where}, and no one confirmed {name} convection conversion was off "
+            f"for this run. If it was on, about {f.span(k, 0)} of that is the conversion, not the oven. Check the setting, "
+            "and if it was on, analyze the run again with --conversion-was-on (giving the convection setpoints' numbers), "
+            "or measure them again with it off."
+        )
+
     @property
     def adjust_options(self) -> AdjustmentOptions:
         if self.info.adjust is not None:
@@ -197,7 +269,8 @@ class Report:
         return AdjustmentOptions.for_oven(self.info.oven if self.info.oven is not None else ovens.DEFAULT, self.info.unit)
 
     def adjust_points(self) -> list[AdjustPoint]:
-        """Each measured setpoint, with the adjustment the oven had for it."""
+        """Each measured setpoint, with the adjustment the oven had for it, at what the oven was aiming at (the
+        setting, less any convection conversion that was on)."""
         info = self.info
         out = []
         for r in self.results:
@@ -206,7 +279,7 @@ class Report:
             adj = r.point.adjustment_c
             if adj is None:
                 adj = info.adjustment_c if info.adjustment_c is not None else 0.0
-            out.append(AdjustPoint(r.point.mode, r.point.setpoint_c, r.metrics.offset_c, r.metrics.half_width_c, adj))
+            out.append(AdjustPoint(r.point.mode, r.point.target_c, r.metrics.offset_c, r.metrics.half_width_c, adj))
         return out
 
     def advice(self) -> list[AdjustmentAdvice]:

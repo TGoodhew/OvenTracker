@@ -113,6 +113,10 @@ public class RunSettings : SharedSettings
     [Description("With --simulate, make the simulated meter's battery run down over this many minutes, its readings going wrong near the end; the app pauses for a swap.")]
     public double? SimBattery { get; set; }
 
+    [CommandOption("--conversion <OFF|ON>")]
+    [Description("Whether the oven's own convection conversion (which lowers convection settings by itself, often by 25 °F) is off or on, so the app doesn't ask. With it on, convection is measured against what the oven aims at.")]
+    public string? Conversion { get; set; }
+
     [CommandOption("-y|--yes")]
     [Description("Don't ask: start at once and begin each setpoint straight away (mainly for --simulate).")]
     public bool Yes { get; set; }
@@ -139,6 +143,7 @@ public class RunSettings : SharedSettings
             return ValidationResult.Error($"--resume needs a run's folder, with session.json and readings.csv: {Resume}");
         if (Redo is not null && Resume is null) return ValidationResult.Error("--redo goes with --resume: it measures setpoints of a saved run again.");
         if (Redo is not null && RunCommand.ParseIndexes(Redo) is null) return ValidationResult.Error("--redo must be setpoint numbers or ranges, e.g. 5-8 or 5,7.");
+        if (Conversion is not null && RunCommand.ParseOnOff(Conversion) is null) return ValidationResult.Error("--conversion must be off or on.");
         if (Setpoints is not null && RunCommand.ParseNumbers(Setpoints) is null) return ValidationResult.Error("--setpoints must be numbers, e.g. 350,400,450.");
         return ValidationResult.Success();
     }
@@ -164,6 +169,14 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         }
         return list.Count == 0 ? null : list.Distinct().ToList();
     }
+
+    /// <summary>off or on (also no or yes, false or true), or null.</summary>
+    public static bool? ParseOnOff(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "on" or "yes" or "true" => true,
+        "off" or "no" or "false" => false,
+        _ => null,
+    };
 
     public static IReadOnlyList<double>? ParseNumbers(string text)
     {
@@ -428,6 +441,12 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             return 0;
         }
 
+        // The oven's convection conversion: asked about when convection is to be measured, unless --conversion says.
+        var conversionAmountC = Report.ConversionFor(ovenProfile);
+        var conversionGiven = s.Conversion is { } conversionText ? ParseOnOff(conversionText) : null;
+        var willAskConversion = conversionGiven is null && conversionAmountC is not null && !driver.IsSimulation && !s.Yes && interactive
+                                && todo.Any(p => p.Mode == OvenMode.Convection);
+
         // 3. Explain, then go.
         AnsiConsole.Write(new Panel(new Markup(
                 "[bold]Before you start[/]\n" +
@@ -435,7 +454,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                 "• Check the thermocouple's insulation is rated for your highest setpoint.\n" +
                 "• Leave the door shut while a setpoint is being measured. If it gets opened, press [bold]R[/] twice to restart that setpoint.\n" +
                 "• When the oven beeps or shows it is preheated, press [bold]P[/]: the report shows how true that signal was.\n" +
-                (modes.Contains(OvenMode.Convection) ? ConvectionNote(ovenProfile, f) : "") +
+                (todo.Any(p => p.Mode == OvenMode.Convection) && !willAskConversion ? ConvectionNote(ovenProfile, f) : "") +
                 "\n[bold]How long it takes[/]\n" +
                 $"The app finds when the oven has settled, then measures whole thermostat cycles until the mean is known to ±{Markup.Escape(f.Span(options.PrecisionC))} (at least {options.MinCycles} cycles). " +
                 "It learns your oven's cycle as it goes and shows the time left. As a rough guide, the first setpoint from cold takes about an hour and each one after it 20–45 min.")).
@@ -465,6 +484,17 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             AnsiConsole.Write(new Panel(new Markup(rangeWarning.Text)).Header(rangeWarning.Over ? "[red]Probe rating[/]" : "[yellow]Probe rating[/]")
                 .Border(BoxBorder.Rounded).BorderColor(rangeWarning.Over ? Color.Red : Color.Yellow));
 
+        // For each convection setpoint this sitting measures: the conversion confirmed off (0), on (by how much), or not known.
+        double? conversionC = conversionGiven switch
+        {
+            false => 0,
+            true => conversionAmountC ?? Report.TypicalConversionC,
+            null => willAskConversion ? await AskConversionAsync(ovenProfile, conversionAmountC!.Value, f, ct) : null,
+        };
+        // Not asked (no terminal, --yes, the simulator) and not given: a convection setpoint's conversion stays unknown.
+        // Each convection setpoint is marked with it as its measuring starts (an earlier attempt of one to be measured
+        // again keeps its own until then).
+
         // A warm oven at the start of a new session: the first setpoint is meant to start from cold.
         var startsWarmC = resumed is null && first.Celsius is { } warmC && todo.Count > 0
                           && warmC > ResetWaiter.TargetFor(plan, todo[0], ambientC ?? AssumedAmbientC) ? warmC : (double?)null;
@@ -492,6 +522,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             outDir = resumed.Folder;
             info = resumed.Info with
             {
+                Plan = plan, // with this sitting's convection conversion
                 MeterOptions = meterOptions.Count > 0 ? new Dictionary<string, string>(meterOptions) : resumed.Info.MeterOptions,
                 AdjustmentC = adjustmentC,
                 Adjust = s.BuildOptions(unit, resumed.Info.Adjust, ovenProfile),
@@ -679,7 +710,8 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                         var heading = hot && (afterReset || firstPrompt)
                             ? $"THE OVEN IS {(afterReset ? "STILL HOT" : "WARM")} ({f.T(poller.LastCelsius!.Value, 0)}). PRESS W TO LET IT COOL, OR SET IT TO"
                             : firstPrompt ? "SET THE OVEN TO" : "CHANGE THE OVEN TO";
-                        choice = await prompt.AskAsync(heading, Temp.ModeName(point.Mode), point.SetpointC, lastDone, waitOffer, ct);
+                        choice = await prompt.AskAsync(heading, Temp.ModeName(point.Mode), point.SetpointC, lastDone, waitOffer, ct,
+                            point.Mode == OvenMode.Convection ? ConversionReminder(ovenProfile, conversionC, point, f) : null);
                     }
                     if (choice != ChangeChoice.Wait) break;
 
@@ -696,7 +728,17 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                 if (choice == ChangeChoice.Skip) { lastDone = $"{label} skipped."; previous = null; continue; }
                 firstPrompt = false;
 
-                if (s.SimForget != point.Index) oven?.SetOven(point.Mode, point.SetpointC);
+                if (point.Mode == OvenMode.Convection && conversionC is { } pointConversionC)
+                {
+                    // This setpoint is measured with the conversion as it is now: saved with the plan before it starts.
+                    var stamped = point with { ConversionC = pointConversionC };
+                    plan = [.. plan.Select(p => p.Index == point.Index ? stamped : p)];
+                    todo[ti] = point = stamped;
+                    info = info with { Plan = plan };
+                    recorder.UpdateSession(info);
+                }
+                // The simulated oven aims where a real one would: below the setting when its conversion is on.
+                if (s.SimForget != point.Index) oven?.SetOven(point.Mode, point.TargetC);
                 var idle = DrainIdle(poller, recorder);
                 if (afterReset) recorder.Note(recorder.Now, "reset");
                 // The first setpoint of a new session, started without letting a warm oven cool. Judged by the oven when it
@@ -947,6 +989,70 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         return "• If your oven lowers convection temperatures automatically (e.g. by 25 °F), turn that off, or enter the temperature it actually targets.\n";
     }
 
+    /// <summary>
+    /// Before a run with convection: is the oven's convection conversion off? Shows how to turn it off, and asks again
+    /// when not sure, if the oven's profile says how; otherwise not sure is taken as not known. The conversion in effect:
+    /// 0 when off, <paramref name="amountC"/> when on, null when not known.
+    /// </summary>
+    internal static async Task<double?> AskConversionAsync(OvenProfile oven, double amountC, UnitFormatter f, CancellationToken ct)
+    {
+        var known = !oven.IsGeneric;
+        var what = known
+            ? $"The {oven.Name} lowers convection settings by about {f.Span(amountC, 0)} by itself (its convection conversion), and still shows the temperature you entered."
+            : $"Many ovens lower convection settings by themselves (often by {f.Span(amountC, 0)}), and still show the temperature you entered.";
+        var steps = oven.HowToTurnOffConversion is { Count: > 0 } h && known
+            ? $"To turn it off on the {oven.Name}: {string.Join(" ", h.Select((x, i) => $"{i + 1}. {x}"))}"
+            : null;
+        AnsiConsole.Write(new Panel(new Markup(
+                Markup.Escape(what) + " For a true measurement of convection it should be [bold]off[/]." +
+                (steps is null ? "" : $"\n{Markup.Escape(steps)}")))
+            .Header("[yellow]Convection conversion[/]").Border(BoxBorder.Rounded).BorderColor(Color.Yellow));
+        const string Off = "off", On = "on", NotSure = "not sure";
+        while (true)
+        {
+            var answer = await new SelectionPrompt<string>()
+                .Title(known ? $"Is the {Markup.Escape(oven.Name)}'s convection conversion off?" : "Is the oven's convection conversion off (or does it have none)?")
+                .AddChoices(Off, On, NotSure)
+                .UseConverter(a => a switch
+                {
+                    Off => known ? "Yes, it's off" : "Yes, it's off, or the oven doesn't have one",
+                    On => $"No, it's on, and I'm leaving it on (the app allows for {Markup.Escape(f.Span(amountC, 0))})",
+                    _ => "Not sure",
+                })
+                .ShowAsync(AnsiConsole.Console, ct);
+            switch (answer)
+            {
+                case Off:
+                    AnsiConsole.MarkupLine("Convection conversion: [bold]off[/].");
+                    return 0;
+                case On:
+                    AnsiConsole.MarkupLine($"Convection conversion: [bold]on[/]. Convection is measured against what the oven aims at, {Markup.Escape(f.Span(amountC, 0))} below the setting. " +
+                                           "[grey]For a characterisation it's better off.[/]");
+                    return amountC;
+            }
+            if (steps is null)
+            {
+                AnsiConsole.MarkupLine("[yellow]Convection conversion: not known.[/] Your oven's manual says whether it has one and how to turn it off. " +
+                                       "If the report finds convection much colder than bake, it may be the conversion.");
+                return null;
+            }
+            AnsiConsole.MarkupLine($"[grey]To check it: {Markup.Escape(steps)}[/]");
+        }
+    }
+
+    /// <summary>The line under a convection prompt about the oven's conversion: to turn it off, or that it's allowed for.</summary>
+    public static string? ConversionReminder(OvenProfile oven, double? conversionC, TestPoint point, UnitFormatter f)
+    {
+        if (Report.ConversionFor(oven) is null) return null;
+        if (conversionC is > 0)
+            return $"Convection conversion on: the oven aims at {f.Setpoint(point.SetpointC - conversionC.Value)}, and the app allows for it.";
+        var name = oven.IsGeneric ? "the oven's" : $"the {oven.Name}'s";
+        var steps = oven.HowToTurnOffConversion is { Count: > 0 } h && !oven.IsGeneric
+            ? $" To turn it off: {string.Join(" ", h.Select((x, i) => $"{i + 1}. {x}"))}"
+            : "";
+        return $"Check {name} convection conversion is off.{steps}";
+    }
+
     /// <summary>Room temperature to assume when it wasn't measured or given: 70 °F.</summary>
     public const double AssumedAmbientC = 21;
 
@@ -1012,7 +1118,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
     static string Done(Report report, PointResult r)
     {
         var f = report.Format;
-        var name = $"{Temp.ModeName(r.Point.Mode)} {f.Setpoint(r.Point.SetpointC)}";
+        var name = $"{Temp.ModeName(r.Point.Mode)} {f.Setpoint(r.Point.SetpointC)}{Report.AimsAt(r.Point, f)}";
         return r.Metrics.OffsetC is { } off
             ? $"{name} is done: {f.T(r.Metrics.MeanC!.Value)} ({f.D(off)}), {Report.VerdictText(SessionSummary.Judge(r.Metrics, report.Info.ToleranceC))}."
             : $"{name} is done, without a result.";

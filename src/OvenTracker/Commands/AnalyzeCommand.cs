@@ -30,6 +30,14 @@ public sealed class AnalyzeSettings : SharedSettings
     [Description("Folder for the report and results. Default: the (latest) run's own folder.")]
     public string? Out { get; set; }
 
+    [CommandOption("--conversion-was-on <LIST>")]
+    [Description("The oven's convection conversion was on for these convection setpoints (their numbers in the run's plan, e.g. 2,4, or all): measure them against what the oven was aiming at, the setting less the conversion (the oven profile's, or 25 °F).")]
+    public string? ConversionWasOn { get; set; }
+
+    [CommandOption("--conversion-was-off <LIST>")]
+    [Description("The oven's convection conversion was off for these convection setpoints (numbers, or all), whatever the run recorded.")]
+    public string? ConversionWasOff { get; set; }
+
     [CommandOption("--save-gains")]
     [Description("Save the gains measured by these runs (the same setpoints at different adjustments) to the oven's profile (--oven), so later runs use them.")]
     public bool SaveGains { get; set; }
@@ -40,6 +48,16 @@ public sealed class AnalyzeSettings : SharedSettings
         if (Paths.Length == 0) return ValidationResult.Error("Give at least one run's folder.");
         foreach (var p in Paths)
             if (!File.Exists(p) && !Directory.Exists(p)) return ValidationResult.Error($"No such file or folder: {p}");
+        foreach (var (name, list) in new[] { ("--conversion-was-on", ConversionWasOn), ("--conversion-was-off", ConversionWasOff) })
+        {
+            if (list is null) continue;
+            if (AnalyzeCommand.ParsePoints(list) is not { } points) return ValidationResult.Error($"{name} must be all, or setpoint numbers or ranges, e.g. 2,4.");
+            if (points.Count > 0 && Paths.Length > 1) return ValidationResult.Error($"{name} with several runs can only be all: the setpoint numbers are each run's own.");
+        }
+        if (ConversionWasOn is not null && ConversionWasOff is not null
+            && (AnalyzeCommand.ParsePoints(ConversionWasOn)!.Count == 0 || AnalyzeCommand.ParsePoints(ConversionWasOff)!.Count == 0
+                || AnalyzeCommand.ParsePoints(ConversionWasOn)!.Intersect(AnalyzeCommand.ParsePoints(ConversionWasOff)!).Any()))
+            return ValidationResult.Error("--conversion-was-on and --conversion-was-off can't both name the same setpoints.");
         return ValidationResult.Success();
     }
 }
@@ -104,6 +122,24 @@ public sealed class AnalyzeCommand : Command<AnalyzeSettings>
         return (latest with { AdjustmentC = latest.AdjustmentC ?? adjustmentC, Plan = results.Select(r => r.Point).ToList() }, results);
     }
 
+    /// <summary><c>all</c> (an empty list: every convection setpoint), or setpoint numbers and ranges. Null if neither.</summary>
+    public static IReadOnlyList<int>? ParsePoints(string text) =>
+        text.Trim().Equals("all", StringComparison.OrdinalIgnoreCase) ? [] : RunCommand.ParseIndexes(text);
+
+    /// <summary>
+    /// The plan with the convection conversion set to <paramref name="conversionC"/> for the convection setpoints in
+    /// <paramref name="points"/> (all of them when empty). The error names any that aren't the plan's convection setpoints.
+    /// </summary>
+    public static (IReadOnlyList<TestPoint> Plan, string? Error) WithConversion(IReadOnlyList<TestPoint> plan, IReadOnlyList<int> points, double conversionC)
+    {
+        if (plan.Count == 0) return (plan, "the run has no session.json, so its setpoints aren't known");
+        var notConvection = points.Where(i => plan.All(p => p.Index != i || p.Mode != OvenMode.Convection)).ToList();
+        if (notConvection.Count > 0)
+            return (plan, $"the run has no convection setpoint {string.Join(", ", notConvection)} (its convection setpoints are " +
+                          $"{string.Join(", ", plan.Where(p => p.Mode == OvenMode.Convection).Select(p => p.Index))})");
+        return ([.. plan.Select(p => p.Mode == OvenMode.Convection && (points.Count == 0 || points.Contains(p.Index)) ? p with { ConversionC = conversionC } : p)], null);
+    }
+
     public override int Execute(CommandContext context, AnalyzeSettings s, CancellationToken cancellationToken)
     {
         var runs = new List<SavedRun>();
@@ -115,6 +151,24 @@ public sealed class AnalyzeCommand : Command<AnalyzeSettings>
                 return 1;
             }
             runs.Add(run);
+        }
+
+        // A convection conversion the run didn't record (or recorded wrongly), as given.
+        foreach (var (list, on) in new[] { (s.ConversionWasOn, true), (s.ConversionWasOff, false) })
+        {
+            if (list is null) continue;
+            var points = ParsePoints(list)!;
+            for (var i = 0; i < runs.Count; i++)
+            {
+                var amountC = on ? Report.ConversionFor(OvenProfiles.Find(s.Oven) ?? runs[i].Info.Oven) ?? Report.TypicalConversionC : 0;
+                var (plan, error) = WithConversion(runs[i].Info.Plan, points, amountC);
+                if (error is not null)
+                {
+                    AnsiConsole.MarkupLine($"[red]{(on ? "--conversion-was-on" : "--conversion-was-off")}: {Markup.Escape(error)}.[/]");
+                    return 1;
+                }
+                runs[i] = runs[i] with { Info = runs[i].Info with { Plan = plan } };
+            }
         }
 
         var unit = runs.OrderBy(r => r.Info.Started).Last().Info.Unit;

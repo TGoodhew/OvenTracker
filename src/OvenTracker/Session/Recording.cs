@@ -181,7 +181,8 @@ public static class Replay
             }
             var mode = Enum.Parse<OvenMode>(f[2]);
             var sp = double.Parse(f[3], NumberStyles.Float, Inv);
-            if (plan?.FirstOrDefault(p => p.Index == index) is { } planned && Math.Abs(planned.SetpointC - sp) < 0.001) sp = planned.SetpointC;
+            var planned = plan?.FirstOrDefault(p => p.Index == index);
+            if (planned is not null && Math.Abs(planned.SetpointC - sp) < 0.001) sp = planned.SetpointC;
             double.TryParse(f[4], NumberStyles.Float, Inv, out var elapsed);
 
             if (f[5] == "Event")
@@ -199,8 +200,9 @@ public static class Replay
                         startedWarm = warmPending;
                         warmPending = false;
                     }
-                    point = new TestPoint(index, mode, sp);
-                    analyzer = new SetpointAnalyzer(sp, options);
+                    // A convection conversion the plan records is part of the point: the oven aimed below the setting.
+                    point = new TestPoint(index, mode, sp, ConversionC: planned?.ConversionC);
+                    analyzer = new SetpointAnalyzer(point.TargetC, options);
                 }
                 else if (ev == "preheat-signal") analyzer?.MarkPreheatSignal();
                 else if (ev.StartsWith("end:", StringComparison.Ordinal) && analyzer is not null)

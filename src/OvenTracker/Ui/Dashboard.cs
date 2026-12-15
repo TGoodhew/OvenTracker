@@ -103,7 +103,7 @@ public static class Dashboard
 
         // Header: where we are and what the oven is doing.
         var current = a.LatestC is { } c
-            ? $"[bold]{f.T(c)}[/]  {OffsetMarkup(c - a.SetpointC, m.ToleranceC, f)} vs setting"
+            ? $"[bold]{f.T(c)}[/]  {OffsetMarkup(c - a.SetpointC, m.ToleranceC, f)} vs {(m.Point.ConversionOn ? "what it aims at" : "setting")}"
             : "[grey]waiting for a reading…[/]";
         var status = m.LastStatus switch
         {
@@ -113,7 +113,7 @@ public static class Dashboard
             _ => "",
         };
         var header = new Rows(
-            new Markup($"[bold orange1]{Temp.ModeName(m.Point.Mode).ToUpperInvariant()} {Markup.Escape(f.Setpoint(m.Point.SetpointC))}[/]" +
+            new Markup($"[bold orange1]{Temp.ModeName(m.Point.Mode).ToUpperInvariant()} {Markup.Escape(f.Setpoint(m.Point.SetpointC))}{Markup.Escape(Session.Report.AimsAt(m.Point, f))}[/]" +
                        $"   [grey]setpoint {m.Point.Index} of {m.PointCount}   elapsed {Clock(now)}[/]"),
             new Markup(m.Alert is { } alert ? $"{current}   [bold red]{Markup.Escape(alert)}[/]" : $"{current}{status}"),
             new Markup($"[cyan]{Markup.Escape(PhaseText(a))}[/]" + (a.Phase == PointPhase.Complete ? "" : $"   time left at this setting: [bold]{Markup.Escape(Remaining(a.EstimateRemaining()))}[/]")));

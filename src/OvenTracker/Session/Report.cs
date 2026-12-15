@@ -47,7 +47,7 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
             yield return (r, v,
             [
                 Temp.ModeName(r.Point.Mode),
-                f.Setpoint(r.Point.SetpointC) + (r.Point.AdjustmentC is { } adj && adj != (info.AdjustmentC ?? 0) ? $" (adj {Adjustment(adj)})" : "")
+                f.Setpoint(r.Point.SetpointC) + AimsAt(r.Point, f) + (r.Point.AdjustmentC is { } adj && adj != (info.AdjustmentC ?? 0) ? $" (adj {Adjustment(adj)})" : "")
                     + (r.AfterReset ? " (after a reset)" : "") + (r.StartedWarm ? " (started warm)" : ""),
                 m.MeanC is { } mean ? f.T(mean) : "—",
                 m.OffsetC is { } off ? f.D(off) : "—",
@@ -63,6 +63,28 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
             ]);
         }
     }
+
+    /// <summary>
+    /// After a setting, when the oven's convection conversion was on for it: what the oven really aimed at, e.g.
+    /// " (conversion on: aims at 325 °F)". Empty otherwise.
+    /// </summary>
+    public static string AimsAt(TestPoint p, UnitFormatter f) => p.ConversionOn ? $" (conversion on: aims at {f.Setpoint(p.TargetC)})" : "";
+
+    /// <summary>
+    /// How far the oven's convection conversion lowers a setting: its profile's, or 25 °F (14 °C), the usual amount, when
+    /// the profile doesn't say. Null when the profile says it has none.
+    /// </summary>
+    public static double? ConversionFor(Ovens.OvenProfile? oven) =>
+        oven is null || oven.IsGeneric ? TypicalConversionC : oven.ConvectionConversionC;
+
+    /// <summary>
+    /// How much colder than bake convection has to be, as a share of the conversion, for the report to say it may be the
+    /// conversion: 0.8, so 20 °F of a 25 °F conversion.
+    /// </summary>
+    public const double SuspectConversionShare = 0.8;
+
+    /// <summary>The usual convection conversion, 25 °F.</summary>
+    public const double TypicalConversionC = 25 / 1.8;
 
     public static readonly string[] ComparisonColumns = ["Set", "Bake", "Convection", "Convection − Bake", "Real difference?", "Swing bake / conv", "To temp bake / conv"];
 
@@ -112,14 +134,47 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
                 ? $"At {f.Setpoint(c.SetpointC)}, convection is {f.Span(c.DeltaMeanC)} {(c.DeltaMeanC > 0 ? "hotter" : "cooler")} than bake."
                 : $"At {f.Setpoint(c.SetpointC)}, bake and convection are the same within the measurement's uncertainty ({f.D(c.DeltaMeanC)}).";
         }
+
+        if (ConversionFinding() is { } conversion) yield return conversion;
+    }
+
+    /// <summary>
+    /// About the oven's convection conversion: the setpoints measured with it on, or, when no one confirmed it off, a
+    /// convection that's colder than bake by much of the conversion, which may be the conversion. Null when neither.
+    /// </summary>
+    public string? ConversionFinding()
+    {
+        var name = info.Oven is { IsGeneric: false } o ? $"the {o.Name}'s" : "the oven's";
+        var on = results.Where(r => r.Point.Mode == OvenMode.Convection && r.Point.ConversionOn).ToList();
+        if (on.Count > 0)
+        {
+            var which = Words.And(on.Select(r => $"{f.Setpoint(r.Point.SetpointC)} (aiming at {f.Setpoint(r.Point.TargetC)})"));
+            var one = on.Count == 1;
+            return $"Convection {which} {(one ? "was" : "were")} measured with {name} convection conversion on, so {(one ? "its offset is" : "their offsets are")} against " +
+                   $"what the oven was aiming at, not the setting. For a characterisation, turn the conversion off and measure {(one ? "it" : "them")} again.";
+        }
+        // A simulated oven has no conversion; and an oven that has none says so in its profile.
+        if (info.Driver == Meter.SimulatedDriver.DriverName || ConversionFor(info.Oven) is not { } k) return null;
+        var suspect = SessionSummary.Compare(results)
+            .Where(c => c.Significant && c.DeltaMeanC <= -SuspectConversionShare * k)
+            .Where(c => results.Any(r => r.Point.Mode == OvenMode.Convection && r.Point.ConversionC is null && AdjustmentAdvisor.SetpointKey(r.Point.SetpointC) == AdjustmentAdvisor.SetpointKey(c.SetpointC)))
+            .ToList();
+        if (suspect.Count == 0) return null;
+        var where = Words.And(suspect.Select(c => f.Setpoint(c.SetpointC)));
+        return $"Convection is much colder than bake at {where}, and no one confirmed {name} convection conversion was off for this run. If it was on, " +
+               $"about {f.Span(k, 0)} of that is the conversion, not the oven. Check the setting, and if it was on, analyze the run again with " +
+               "--conversion-was-on (giving the convection setpoints' numbers), or measure them again with it off.";
     }
 
     public AdjustmentOptions AdjustOptions => info.Adjust ?? AdjustmentOptions.For(info.Oven ?? Ovens.OvenProfiles.Default, info.Unit);
 
-    /// <summary>Each measured setpoint, with the adjustment the oven had for it.</summary>
+    /// <summary>
+    /// Each measured setpoint, with the adjustment the oven had for it, at what the oven was aiming at (the setting, less
+    /// any convection conversion that was on).
+    /// </summary>
     public IReadOnlyList<AdjustPoint> AdjustPoints() =>
         results.Where(r => r.Metrics.OffsetC is not null)
-            .Select(r => new AdjustPoint(r.Point.Mode, r.Point.SetpointC, r.Metrics.OffsetC!.Value, r.Metrics.HalfWidthC,
+            .Select(r => new AdjustPoint(r.Point.Mode, r.Point.TargetC, r.Metrics.OffsetC!.Value, r.Metrics.HalfWidthC,
                 r.Point.AdjustmentC ?? info.AdjustmentC ?? 0))
             .ToList();
 
@@ -390,5 +445,16 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
         sb.AppendLine("| " + string.Join(" | ", headers) + " |");
         sb.AppendLine("|" + string.Concat(headers.Select(_ => " --- |")));
         foreach (var r in rows) sb.AppendLine("| " + string.Join(" | ", r.Select(c => c.Replace("|", "\\|"))) + " |");
+    }
+}
+
+/// <summary>Lists in words.</summary>
+public static class Words
+{
+    /// <summary>"a", "a and b", "a, b and c".</summary>
+    public static string And(IEnumerable<string> items)
+    {
+        var list = items.ToList();
+        return list.Count <= 1 ? string.Concat(list) : $"{string.Join(", ", list[..^1])} and {list[^1]}";
     }
 }

@@ -51,8 +51,8 @@ public sealed class PointTracker(
     /// <param name="swingC">The thermostat's swing at the setpoint before, if measured.</param>
     public async Task<(PointResult Result, PointOutcome Outcome)> RunAsync(TestPoint point, CancellationToken ct, double? startingFromC = null, double? swingC = null)
     {
-        var heading = startingFromC is { } from ? new HeadingCheck(from, point.SetpointC, swingC) : null;
-        var analyzer = new SetpointAnalyzer(point.SetpointC, options);
+        var heading = startingFromC is { } from ? new HeadingCheck(from, point.TargetC, swingC) : null;
+        var analyzer = new SetpointAnalyzer(point.TargetC, options); // what the oven aims at: less any convection conversion
         DateTimeOffset? start = null;
         var started = false;
         DateTimeOffset lastTime = DateTimeOffset.UtcNow;
@@ -225,9 +225,9 @@ public sealed class PointTracker(
                         break;
                     case 'R':
                         recorder.Event(lastTime, point, analyzer.Now, "restart");
-                        analyzer = new SetpointAnalyzer(point.SetpointC, options);
+                        analyzer = new SetpointAnalyzer(point.TargetC, options);
                         // Check again from where the oven is now (e.g. after changing the setting).
-                        if (heading is not null) heading = new HeadingCheck(poller.LastCelsius ?? heading.FromC, point.SetpointC, swingC);
+                        if (heading is not null) heading = new HeadingCheck(poller.LastCelsius ?? heading.FromC, point.TargetC, swingC);
                         start = null;
                         notice = "Restarted: close the door and leave it; the clock starts again from the next reading.";
                         break;
@@ -303,7 +303,7 @@ public sealed class PointTracker(
         // Without a live display (output to a file or pipe, or no console): a line now and then instead.
         async Task RunPlainAsync()
         {
-            AnsiConsole.MarkupLine($"[bold]{point.Index} of {pointCount}: {Markup.Escape(Temp.ModeName(point.Mode))} {Markup.Escape(format.Setpoint(point.SetpointC))}[/]" +
+            AnsiConsole.MarkupLine($"[bold]{point.Index} of {pointCount}: {Markup.Escape(Temp.ModeName(point.Mode))} {Markup.Escape(format.Setpoint(point.SetpointC))}{Markup.Escape(Report.AimsAt(point, format))}[/]" +
                                    (canReadKeys ? "   [grey]keys: P preheated · B battery swap · N N finish · R R restart · S S skip · Q Q quit[/]" : ""));
             var lastLine = double.NegativeInfinity;
             var lastPhase = analyzer.Phase;
