@@ -40,10 +40,10 @@ MARGIN = 10 / 1.8
 
 
 def target_for(plan: list[TestPoint], point: TestPoint, ambient_c: float) -> float:
-    """The temperature a setpoint should start from: just above the setpoint before it in the plan, or near room
-    temperature for the first."""
+    """The temperature a setpoint should start from: just above the setpoint before it in the plan (what the oven
+    aimed at there), or near room temperature for the first."""
     i = next((k for k, p in enumerate(plan) if p.index == point.index), -1)
-    return plan[i - 1].setpoint_c + MARGIN if i > 0 else ambient_c + MARGIN
+    return plan[i - 1].target_c + MARGIN if i > 0 else ambient_c + MARGIN
 
 
 def minutes_text(minutes: float) -> str:

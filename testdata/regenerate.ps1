@@ -12,7 +12,9 @@ $root = $PSScriptRoot
 $project = Join-Path $root '..' 'src' 'OvenTracker'
 dotnet build $project -c Release -v q --nologo | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-$dll = Get-ChildItem (Join-Path $project 'bin' 'Release') -Recurse -Filter OvenTracker.dll | Where-Object { $_.Directory.Name -like 'net*' } | Select-Object -First 1
+# The build just made: on Windows the app targets net11.0-windows…, and an older net11.0 build may still be there.
+$dll = Get-ChildItem (Join-Path $project 'bin' 'Release') -Recurse -Filter OvenTracker.dll | Where-Object { $_.Directory.Name -like 'net*' } |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $env:NO_COLOR = '1'
 foreach ($dir in Get-ChildItem (Join-Path $root 'cases') -Directory | Sort-Object Name) {
     if ($Case -and $dir.Name -notin $Case) { continue }

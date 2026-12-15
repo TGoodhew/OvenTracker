@@ -1,0 +1,4 @@
+# the same run, told the conversion was on for convection 350 F (setpoint 2)
+runs/real-2026-12-14-conversion
+--conversion-was-on
+2

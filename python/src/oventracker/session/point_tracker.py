@@ -17,6 +17,7 @@ from ..meter.base import OvenSimulation, ReadingStatus
 from ..units import UnitFormatter, mode_name
 from . import silence_watch
 from .cancel import CancellationToken
+from .report import aims_at
 from .silence_watch import SilenceChange, SilenceWatch
 
 
@@ -156,9 +157,9 @@ class PointTracker:
         poller = self._poller
         recorder = self._recorder
         options = self._options
-        heading = HeadingCheck(starting_from_c, point.setpoint_c, swing_c) if starting_from_c is not None else None
+        heading = HeadingCheck(starting_from_c, point.target_c, swing_c) if starting_from_c is not None else None
         st: dict[str, Any] = {
-            "analyzer": SetpointAnalyzer(point.setpoint_c, options),
+            "analyzer": SetpointAnalyzer(point.target_c, options),  # what the oven aims at: less any convection conversion
             "start": None,
             "started": False,
             "last_time": datetime.now(timezone.utc),
@@ -350,12 +351,12 @@ class PointTracker:
                     st["outcome"] = PointOutcome.Quit
                 elif key == "R":
                     recorder.event(st["last_time"], point, analyzer.now, "restart")
-                    analyzer = SetpointAnalyzer(point.setpoint_c, options)
+                    analyzer = SetpointAnalyzer(point.target_c, options)
                     st["analyzer"] = analyzer
                     # Check again from where the oven is now (e.g. after changing the setting).
                     if h is not None:
                         last = poller.last_celsius
-                        st["heading"] = HeadingCheck(last if last is not None else h.from_c, point.setpoint_c, swing_c)
+                        st["heading"] = HeadingCheck(last if last is not None else h.from_c, point.target_c, swing_c)
                     st["start"] = None
                     st["notice"] = "Restarted: close the door and leave it; the clock starts again from the next reading."
             return st["analyzer"].phase == PointPhase.Complete
@@ -394,7 +395,7 @@ class PointTracker:
             from ..ui.widgets import plain_print
 
             console.print(
-                f"[bold]{point.index} of {self._point_count}: {ui.escape(mode_name(point.mode))} {ui.escape(f.setpoint(point.setpoint_c))}[/]"
+                f"[bold]{point.index} of {self._point_count}: {ui.escape(mode_name(point.mode))} {ui.escape(f.setpoint(point.setpoint_c) + aims_at(point, f))}[/]"
                 + ("   [grey]keys: P preheated · B battery swap · N N finish · R R restart · S S skip · Q Q quit[/]" if can_read_keys else "")
             )
             last_line = float("-inf")

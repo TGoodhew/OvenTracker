@@ -210,8 +210,10 @@ designed. Either:
 
 - turn it off for the test: hold **BAKE** and **BROIL HI/LO** until the display shows **SF**, touch
   **CONVECTION COOK** until it shows **CON OFF**, then touch **START**; or
-- leave it on, and give the tracker the temperature the oven really targets (for 350 °F entered, track
-  `--setpoints 325` in convection).
+- leave it on, and tell the tracker: answer *on* when it asks before the run (or give `--conversion on`). It
+  then measures convection against what the oven really aims at, and the report marks those setpoints
+  *conversion on*. If a run was made with it on without saying so, `analyze <folder> --conversion-was-on <the
+  convection setpoints' numbers, or all>` corrects it.
 
 Turn it back on afterwards if you like recipes converted for you. It does not affect the thermostat
 adjustment.

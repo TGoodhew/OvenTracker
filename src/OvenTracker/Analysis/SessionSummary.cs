@@ -4,7 +4,23 @@ namespace OvenTracker.Analysis;
 /// The oven's thermostat adjustment while this point was measured, when it differs from the session's
 /// (points from several runs analysed together). Null means the session's.
 /// </param>
-public sealed record TestPoint(int Index, OvenMode Mode, double SetpointC, double? AdjustmentC = null);
+/// <param name="ConversionC">
+/// For a convection point, the oven's own convection conversion while it was measured: how far the oven lowered the
+/// setting by itself (0 when it was confirmed off). Null when no one said, as in runs made before the app asked.
+/// </param>
+public sealed record TestPoint(int Index, OvenMode Mode, double SetpointC, double? AdjustmentC = null, double? ConversionC = null)
+{
+    /// <summary>
+    /// The temperature the oven was really aiming at: the setting, less any convection conversion that was on. The
+    /// analysis measures the point against this.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double TargetC => SetpointC - (ConversionC ?? 0);
+
+    /// <summary>Whether the oven's convection conversion was on for this point, so it aimed below the setting.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ConversionOn => ConversionC is > 0;
+}
 
 /// <param name="AfterReset">
 /// Measured after a break (a resumed session, or a wait for the oven to cool), not straight after the
@@ -73,11 +89,12 @@ public static class SessionSummary
         var list = new List<ModeSummary>();
         foreach (var g in Usable(results).GroupBy(r => r.Point.Mode).OrderBy(g => g.Key))
         {
-            var pts = g.OrderBy(r => r.Point.SetpointC).ToList();
+            // Against what the oven was aiming at (the setting, less any convection conversion that was on).
+            var pts = g.OrderBy(r => r.Point.TargetC).ToList();
             var offsets = pts.Select(r => r.Metrics.OffsetC!.Value).ToList();
             double? gain = null;
-            if (pts.Select(p => p.Point.SetpointC).Distinct().Count() >= 2)
-                gain = Stats.Fit(pts.Select(p => p.Point.SetpointC).ToList(), pts.Select(p => p.Metrics.MeanC!.Value).ToList())?.Slope;
+            if (pts.Select(p => p.Point.TargetC).Distinct().Count() >= 2)
+                gain = Stats.Fit(pts.Select(p => p.Point.TargetC).ToList(), pts.Select(p => p.Metrics.MeanC!.Value).ToList())?.Slope;
             var swings = pts.Where(p => p.Metrics.SwingC is not null).Select(p => p.Metrics.SwingC!.Value).ToList();
             var cycles = pts.Where(p => p.Metrics.CycleMinutes is not null).Select(p => p.Metrics.CycleMinutes!.Value).ToList();
             var meanOffset = offsets.Average();

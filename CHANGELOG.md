@@ -6,6 +6,14 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- **Convection conversion (#72).** Before a run with convection, the app now asks whether the oven's own
+  convection conversion is off (the PHS925's Auto Recipe Conversion lowers convection settings by 25 °F),
+  showing how to turn it off, and each convection prompt reminds you. The answer is saved with each convection
+  setpoint (`conversionC` in `session.json`); `--conversion off|on` answers it in advance. With it on,
+  convection is measured against what the oven aims at, and the report marks those setpoints. `analyze
+  --conversion-was-on` and `--conversion-was-off` correct runs made without the answer, and the report says when
+  convection is so much colder than bake that it may be the conversion. Has: **both**.
+
 - The 121GW's steps for turning off auto power-off now say to do it each time the meter is switched on: on a
   real 121GW, switching it off turned auto power-off back on. Has: **both**.
 

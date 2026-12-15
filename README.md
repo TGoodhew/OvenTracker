@@ -33,8 +33,8 @@ results](docs/best-results.md) explains each step.
    `--probe-tolerance 2.2C,2%` from any probe's datasheet.
 3. **Name your oven** so the app knows its adjustment, convection conversion and cycle: `--oven ge-phs925`,
    or [describe yours](docs/adding-an-oven.md) in a small JSON file. `OvenTracker ovens` lists them.
-4. **Prepare the oven:** turn its convection conversion off, find out its current adjustment (the app asks),
-   and start from cold if you can.
+4. **Prepare the oven:** turn its convection conversion off (the app asks), find out its current adjustment (the
+   app asks), and start from cold if you can.
 5. **Place the probe** in the centre of the oven on the middle shelf, hanging free, the same place every time.
 6. **Characterise it:** each setpoint, then a change of adjustment, then the highest and lowest again. You can
    stop with **F** and carry on later with `run --resume`.

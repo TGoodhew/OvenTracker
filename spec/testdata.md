@@ -32,13 +32,17 @@ testdata/
 | `synthetic-manual-finish` | `sim-bake-c` cut 60 % of the way through its first setpoint, finished by hand (`end:Manual`). |
 | `real-2026-11-21-preheat` | A real GE PHS925 heating from cold to 350 °F in steps, with dips of up to 8 °C, until it was restarted (R) at 896 s: the steps mustn't count as reaching the setting or as cycles (#49). The meter's serial number is replaced. |
 | `sim-battery-swap` | The simulator, °F, bake at 350 °F, with a battery that runs low partway through: the app paused for a swap and carried on with the same setpoint. The paused readings are point-0 rows, leaving a gap of about three minutes (#51). |
+| `real-2026-12-14-conversion` | A real EEVblog 121GW on a GE PHS925, bake then convection at 350 °F, with the oven's convection conversion on but not recorded (#72): convection came out 63 °F colder than bake. The first sitting's first two setpoints; the meter's Bluetooth address is replaced. |
 | `py-sim-bake-convection-f` | Recorded by the **Python** app's simulator, °F, bake and convection, so the C# app is checked on the Python app's recordings too. |
 
 The cases replay each run alone. Some also change options:
 - `--precision`, `--tolerance` and `--probe`;
 - `--objective minimax`;
 - `--favour`, for one mode, and for bake and convection on one shared adjustment;
-- a `--precision` tighter than the run reached, so the recorded reason is kept and `metPrecision` is false.
+- a `--precision` tighter than the run reached, so the recorded reason is kept and `metPrecision` is false;
+- `--conversion-was-on`, for one setpoint of the real run (`real-conversion-on`) and for `all` of a simulated
+  one. `real-conversion` is the real run as recorded, whose report says the cold convection may be the
+  conversion.
 
 `combined` analyses two runs together.
 

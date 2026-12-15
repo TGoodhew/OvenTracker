@@ -16,7 +16,11 @@ from .setpoint_analyzer import PointMetrics
 @dataclass(frozen=True)
 class TestPoint:
     """``adjustment_c``: the oven's thermostat adjustment while this point was measured, when it differs from
-    the session's (points from several runs analysed together). None means the session's."""
+    the session's (points from several runs analysed together). None means the session's.
+
+    ``conversion_c``: for a convection point, the oven's own convection conversion while it was measured: how far
+    the oven lowered the setting by itself (0 when it was confirmed off). None when no one said, as in runs made
+    before the app asked."""
 
     __test__ = False  # not a pytest test class
 
@@ -24,9 +28,22 @@ class TestPoint:
     mode: OvenMode
     setpoint_c: float
     adjustment_c: float | None = None
+    conversion_c: float | None = None
+
+    @property
+    def target_c(self) -> float:
+        """The temperature the oven was really aiming at: the setting, less any convection conversion that was on.
+        The analysis measures the point against this."""
+        return self.setpoint_c - (self.conversion_c or 0)
+
+    @property
+    def conversion_on(self) -> bool:
+        """Whether the oven's convection conversion was on for this point, so it aimed below the setting."""
+        return self.conversion_c is not None and self.conversion_c > 0
 
     def to_json(self) -> dict[str, Any]:
-        return {"index": self.index, "mode": self.mode, "setpointC": self.setpoint_c, "adjustmentC": self.adjustment_c}
+        return {"index": self.index, "mode": self.mode, "setpointC": self.setpoint_c, "adjustmentC": self.adjustment_c,
+                "conversionC": self.conversion_c}
 
     @staticmethod
     def from_json(d: dict[str, Any]) -> "TestPoint":
@@ -35,6 +52,7 @@ class TestPoint:
             parse_enum(OvenMode, d.get("mode", 0)),
             float(d.get("setpointC", 0)),
             opt_float(d.get("adjustmentC")),
+            opt_float(d.get("conversionC")),
         )
 
 
@@ -147,11 +165,12 @@ def distinct(values: Iterable[Any]) -> list[Any]:
 def by_mode(results: Iterable[PointResult]) -> list[ModeSummary]:
     out: list[ModeSummary] = []
     for mode, group in sorted(group_by(usable(results), lambda r: r.point.mode), key=lambda g: g[0]):
-        pts = sorted(group, key=lambda r: r.point.setpoint_c)
+        # Against what the oven was aiming at (the setting, less any convection conversion that was on).
+        pts = sorted(group, key=lambda r: r.point.target_c)
         offsets = [r.metrics.offset_c for r in pts]
         gain = None
-        if len(distinct(p.point.setpoint_c for p in pts)) >= 2:
-            f = stats.fit([p.point.setpoint_c for p in pts], [p.metrics.mean_c for p in pts])
+        if len(distinct(p.point.target_c for p in pts)) >= 2:
+            f = stats.fit([p.point.target_c for p in pts], [p.metrics.mean_c for p in pts])
             gain = None if f is None else f.slope
         swings = [p.metrics.swing_c for p in pts if p.metrics.swing_c is not None]
         cycles = [p.metrics.cycle_minutes for p in pts if p.metrics.cycle_minutes is not None]

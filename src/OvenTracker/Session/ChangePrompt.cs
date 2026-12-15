@@ -28,7 +28,9 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
     /// <param name="heading">"SET THE OVEN TO" or "CHANGE THE OVEN TO".</param>
     /// <param name="done">What was just finished, e.g. "Bake 350 °F is done: +7.9 °F, Accurate."</param>
     /// <param name="waitOffer">If the oven should cool first, what W offers.</param>
-    public async Task<ChangeChoice> AskAsync(string heading, string modeName, double setpointC, string? done, string? waitOffer, CancellationToken ct)
+    /// <param name="reminder">A line to show under the setting, e.g. to check the oven's convection conversion is off.</param>
+    public async Task<ChangeChoice> AskAsync(string heading, string modeName, double setpointC, string? done, string? waitOffer, CancellationToken ct,
+        string? reminder = null)
     {
         var keys = "[bold]Enter[/] it's set and started: track it   [bold]S[/] skip this setpoint   [bold]F[/] finish the session" +
                    (waitOffer is null ? "" : $"   [bold]W[/] {Markup.Escape(waitOffer)}");
@@ -42,7 +44,7 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
                 'F' or 'Q' => ChangeChoice.Finish,
                 'W' when waitOffer is not null => ChangeChoice.Wait,
                 _ => (ChangeChoice?)null,
-            }, ct);
+            }, ct, reminder);
         return result ?? ChangeChoice.Finish;
     }
 
@@ -60,7 +62,8 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
         await WaitForKeyAsync("TURN THE OVEN OFF", "TURN THE OVEN", ["OFF"], done, "[bold]Enter[/] it's off",
             key => key is '\r' or '\n' or ' ' ? true : (bool?)null, ct);
 
-    async Task<T?> WaitForKeyAsync<T>(string note, string heading, IReadOnlyList<string> big, string? done, string keys, Func<char, T?> choose, CancellationToken ct) where T : struct
+    async Task<T?> WaitForKeyAsync<T>(string note, string heading, IReadOnlyList<string> big, string? done, string keys, Func<char, T?> choose, CancellationToken ct,
+        string? reminder = null) where T : struct
     {
         var started = DateTimeOffset.UtcNow;
         var reminded = 0;
@@ -74,6 +77,7 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
             if (done is not null) rows.Add(new Markup($"[green]{Markup.Escape(done)}[/]"));
             rows.Add(new Markup($"[bold]{Markup.Escape(heading)}[/]"));
             foreach (var line in big) rows.Add(new FigletText(ForFiglet(line)).Color(Color.Orange1));
+            if (reminder is not null) rows.Add(new Markup($"[bold yellow]{Markup.Escape(reminder)}[/]"));
             rows.Add(new Markup((poller.LastCelsius is { } c ? $"The oven is at [bold]{Markup.Escape(f.T(c, 0))}[/] now.   " : "") +
                                 (BatteryText.Markup(poller.BatteryPercent) is { } battery ? $"Meter battery {battery}.   " : "") +
                                 $"[grey]Waiting {Markup.Escape(Waited(waited))}" +
@@ -87,6 +91,7 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
             // Output to a file or pipe, with a keyboard still there: say it in plain lines, and wait.
             if (done is not null) AnsiConsole.WriteLine(done);
             AnsiConsole.MarkupLine($"[bold]>>> {Markup.Escape(heading)} {Markup.Escape(string.Join(" ", big))}[/]");
+            if (reminder is not null) AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(reminder)}[/]");
             AnsiConsole.MarkupLine(keys);
             while (!ct.IsCancellationRequested && choice is null)
             {

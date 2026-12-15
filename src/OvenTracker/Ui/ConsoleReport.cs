@@ -28,7 +28,7 @@ public static class ConsoleReport
         if (m.Reason == CompletionReason.TimedOut && !m.MetPrecision)
             grid.AddRow("", "[yellow]The mean did not settle within the time limit; treat this one with care.[/]");
         AnsiConsole.Write(new Panel(grid)
-            .Header($"[bold]{Temp.ModeName(r.Point.Mode)} {Markup.Escape(f.Setpoint(r.Point.SetpointC))}[/]")
+            .Header($"[bold]{Temp.ModeName(r.Point.Mode)} {Markup.Escape(f.Setpoint(r.Point.SetpointC) + Report.AimsAt(r.Point, f))}[/]")
             .Border(BoxBorder.Rounded).BorderColor(Color.Orange1));
     }
 

@@ -8,7 +8,7 @@ from rich.text import Text
 from ..analysis.session_summary import PointResult, Verdict, judge
 from ..analysis.setpoint_analyzer import CompletionReason
 from ..netfmt import fixed
-from ..session.report import COMPARISON_COLUMNS, DIAL_COLUMNS, POINT_COLUMNS, RESIDUAL_COLUMNS, Report, minutes, verdict_text
+from ..session.report import COMPARISON_COLUMNS, DIAL_COLUMNS, POINT_COLUMNS, RESIDUAL_COLUMNS, Report, aims_at, minutes, verdict_text
 from ..units import mode_name
 from . import console as ui
 from .dashboard import offset_markup
@@ -46,7 +46,7 @@ def point_summary(report: Report, r: PointResult) -> None:
     c.print(
         Panel(
             g,
-            header=f"[bold]{mode_name(r.point.mode)} {ui.escape(f.setpoint(r.point.setpoint_c))}[/]",
+            header=f"[bold]{mode_name(r.point.mode)} {ui.escape(f.setpoint(r.point.setpoint_c) + aims_at(r.point, f))}[/]",
             border=box.ROUNDED,
             border_style="orange1",
         )

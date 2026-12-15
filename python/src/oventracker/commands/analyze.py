@@ -16,8 +16,8 @@ from ..jsonio import DateTimeOffset, dumps
 from ..meter.simulated import DRIVER_NAME as SIMULATED
 from ..ovens import OvenProfile
 from ..session.recording import SessionInfo, replay, results_json
-from ..session.report import Report, verdict_text
-from ..units import TempUnit, UnitFormatter, mode_name
+from ..session.report import TYPICAL_CONVERSION_C, Report, conversion_for, verdict_text
+from ..units import OvenMode, TempUnit, UnitFormatter, mode_name
 from .shared import SharedSettings
 
 
@@ -29,6 +29,8 @@ class AnalyzeSettings(SharedSettings):
     min_cycles: int | None = None
     out: str | None = None
     save_gains: bool = False
+    conversion_was_on: str | None = None
+    conversion_was_off: str | None = None
 
     def validate(self) -> str | None:
         error = super().validate()
@@ -39,7 +41,62 @@ class AnalyzeSettings(SharedSettings):
         for p in self.paths:
             if not os.path.isfile(p) and not os.path.isdir(p):
                 return f"No such file or folder: {p}"
+        for name, text in (("--conversion-was-on", self.conversion_was_on), ("--conversion-was-off", self.conversion_was_off)):
+            if text is None:
+                continue
+            points = parse_points(text)
+            if points is None:
+                return f"{name} must be all, or setpoint numbers or ranges, e.g. 2,4."
+            if points and len(self.paths) > 1:
+                return f"{name} with several runs can only be all: the setpoint numbers are each run's own."
+        if self.conversion_was_on is not None and self.conversion_was_off is not None:
+            on, off = parse_points(self.conversion_was_on), parse_points(self.conversion_was_off)
+            if not on or not off or set(on) & set(off):
+                return "--conversion-was-on and --conversion-was-off can't both name the same setpoints."
         return None
+
+
+def parse_points(text: str) -> list[int] | None:
+    """``all`` (an empty list: every convection setpoint), or setpoint numbers and ranges. None if neither."""
+    from .run import parse_indexes
+
+    return [] if text.strip().lower() == "all" else parse_indexes(text)
+
+
+def with_conversion(plan: list[TestPoint], points: list[int], conversion_c: float) -> tuple[list[TestPoint], str | None]:
+    """The plan with the convection conversion set to ``conversion_c`` for the convection setpoints in ``points``
+    (all of them when empty). The error names any that aren't the plan's convection setpoints."""
+    if not plan:
+        return plan, "the run has no session.json, so its setpoints aren't known"
+    not_convection = [i for i in points if all(p.index != i or p.mode != OvenMode.Convection for p in plan)]
+    if not_convection:
+        conv = ", ".join(str(p.index) for p in plan if p.mode == OvenMode.Convection)
+        return plan, f"the run has no convection setpoint {', '.join(str(i) for i in not_convection)} (its convection setpoints are {conv})"
+    return [
+        replace(p, conversion_c=conversion_c) if p.mode == OvenMode.Convection and (not points or p.index in points) else p for p in plan
+    ], None
+
+
+def apply_conversion(runs: list[SavedRun], s: AnalyzeSettings) -> str | None:
+    """A convection conversion the runs didn't record (or recorded wrongly), as --conversion-was-on/-off give it, put
+    into each run's plan. The error, if any, to show."""
+    for text, on in ((s.conversion_was_on, True), (s.conversion_was_off, False)):
+        if text is None:
+            continue
+        points = parse_points(text)
+        assert points is not None
+        for i, run in enumerate(runs):
+            if on:
+                chosen = ovens.find(s.oven)
+                amount = conversion_for(chosen if chosen is not None else run.info.oven)
+                amount_c = amount if amount is not None else TYPICAL_CONVERSION_C
+            else:
+                amount_c = 0.0
+            plan, error = with_conversion(run.info.plan, points, amount_c)
+            if error is not None:
+                return f"{'--conversion-was-on' if on else '--conversion-was-off'}: {error}."
+            runs[i] = replace(run, info=replace(run.info, plan=plan))
+    return None
 
 
 @dataclass(frozen=True)
@@ -245,6 +302,10 @@ def _execute_rich(s: AnalyzeSettings) -> int:
             c.print(f"[red]No readings.csv in {ui.escape(p)}.[/]")
             return 1
         runs.append(run)
+    conversion_error = apply_conversion(runs, s)
+    if conversion_error is not None:
+        c.print(f"[red]{ui.escape(conversion_error)}[/]")
+        return 1
 
     unit = _latest(runs).info.unit
     f = UnitFormatter(unit)
@@ -323,6 +384,10 @@ def execute(s: AnalyzeSettings, out: TextIO | None = None, err: TextIO | None = 
             print(f"No readings.csv in {p}.", file=err)
             return 1
         runs.append(run)
+    conversion_error = apply_conversion(runs, s)
+    if conversion_error is not None:
+        print(conversion_error, file=err)
+        return 1
 
     unit = _latest(runs).info.unit
     f = UnitFormatter(unit)

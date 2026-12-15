@@ -1,0 +1,4 @@
+# every convection setpoint taken as measured with the conversion on
+runs/sim-bake-convection-f
+--conversion-was-on
+all

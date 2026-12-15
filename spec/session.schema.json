@@ -61,7 +61,8 @@
         "index": { "type": "integer", "minimum": 1, "description": "1, 2, 3… in plan order: the point column in readings.csv." },
         "mode": { "$ref": "#/$defs/mode" },
         "setpointC": { "type": "number", "description": "The setting (°C)." },
-        "adjustmentC": { "type": "number", "description": "The adjustment for this point, when it differs by design from the session's (°C)." }
+        "adjustmentC": { "type": "number", "description": "The adjustment for this point, when it differs by design from the session's (°C)." },
+        "conversionC": { "type": "number", "minimum": 0, "description": "For a convection point: how far the oven's own convection conversion lowered the setting while it was measured (°C); 0 when confirmed off. Absent when not known." }
       }
     },
     "analysisOptions": {

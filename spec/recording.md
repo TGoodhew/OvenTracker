@@ -240,6 +240,11 @@ the PC's local offset and up to seven fractional digits, trailing zeros dropped:
 | `mode` | `Bake` \| `Convection` | yes | The oven mode. |
 | `setpointC` | number, °C | yes | The setting, at full precision. |
 | `adjustmentC` | number, °C | no | The thermostat adjustment for this point, when it differs by design from the session's: a characterise run's two phases, or points from several runs analysed together. When absent, the session's `adjustmentC` applies. |
+| `conversionC` | number, °C | no | For a convection point, the oven's own convection conversion while it was measured: how far the oven lowered the setting by itself (often 25 °F, 13.9 °C), or 0 when it was confirmed off. Absent when no one said: runs made before the app asked, and runs made with `--yes` or without a terminal. `run` writes it to `session.json` as each convection point starts, with the sitting's answer, so an earlier attempt of a point measured again keeps its own until then. `analyze --conversion-was-on` and `--conversion-was-off` change it for the analysis. |
+
+A point's **target** is `setpointC − (conversionC ?? 0)`: the temperature the oven was really aiming at. The
+analysis measures the point against its target ([analysis.md](analysis.md#replay)). The conversion is **on**
+when `conversionC > 0`.
 
 The plan's order: with `--grouped`, every setpoint in the first mode, then every setpoint in the next;
 otherwise the modes alternate at each setpoint. Indexes are 1 to *n* in that order. A characterise run's

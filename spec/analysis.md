@@ -439,12 +439,14 @@ Skip the header line. For each later line, split on `,` into fields f[0], f[1], 
 3. Otherwise parse the mode f[2] (`Bake` or `Convection`, exact case), the setpoint f[3] (a double), and the
    elapsed f[4] (a double; 0 if empty or unparsable). If the replay was given the run's plan and its point with
    index f[1] is within 0.001 °C of f[3], the setpoint is the plan's (exact, where an older recording's f[3]
-   is rounded to three decimals).
+   is rounded to three decimals). The plan's point with index f[1], if there is one, also gives the
+   `conversionC`.
 4. **An event** (f[5] is `Event`), by its name f[8]:
    - `start`: close with Aborted; remove from the results every result whose point has this index; set
      `afterReset = resetPending` and `startedWarm = warmPending`, then clear both pending marks; open a new
-     analyser for the setpoint, with the point (index, mode, setpoint).
-   - `restart`: open a new analyser and point, discarding the open one without a result. `afterReset` and
+     analyser for the point's [target](recording.md#testpoint), with the point (index, mode, setpoint, and the
+     plan point's `conversionC`, if any).
+   - `restart`: open a new analyser (for the target) and point, discarding the open one without a result. `afterReset` and
      `startedWarm` stay as they were.
    - `preheat-signal`: mark the preheat signal on the open analyser, if any.
    - `end:<reason>`, if an analyser is open: close with the reason. An unknown reason is an error.
@@ -456,7 +458,9 @@ At the end of the file, close with Aborted.
 
 Numbers are parsed in the invariant culture: `.` for the decimal point, exponents accepted.
 
-The replayed point has no `adjustmentC`. `analyze` then puts the plan's point in its place (below).
+The replayed point has no `adjustmentC`. `analyze` then puts the plan's point in its place (below). The
+analyser's setpoint, and so the metrics' `setpointC`, is the target: the same as the point's setpoint unless
+the convection conversion was on.
 
 ## Combining runs
 
@@ -470,6 +474,15 @@ time.
 
 **The unit** for reading the options is the latest run's (by `started`).
 
+**The convection conversion.** `--conversion-was-on <LIST>` sets `conversionC` for the convection points of
+each run's plan in LIST to the conversion of the oven (the profile named by `--oven`, else the run's), or
+25/1.8 (25 °F) when the oven is generic or not known; `--conversion-was-off <LIST>` sets it to 0. LIST is
+`all` (every convection point; case ignored) or point numbers and ranges as `--redo` takes them (`2,4`,
+`3-5`). Numbers can only be given for one run; naming a point that isn't one of the plan's convection points,
+or a run without a plan, is an error. The two options can't name the same points (nor can either be `all`
+when both are given). This is done to each run's plan before anything else, so a point's target is replayed
+with it.
+
 **The options for a run:** its own `options`, with `precisionC` replaced by `--precision` (converted from the
 unit) and `minCycles` by `--min-cycles`, when given.
 
@@ -477,7 +490,7 @@ unit) and `minCycles` by `--min-cycles`, when given.
 
 - The session is the run's, with `adjustmentC = --adjustment ?? the run's adjustmentC` (the option wins).
 - Replay it with its options and its plan. Each result's point is replaced by the plan's point with the same
-  index, if there is one, so it has the plan's `adjustmentC`. The results are in order of point index, as a
+  index, if there is one, so it has the plan's `adjustmentC` and `conversionC`. The results are in order of point index, as a
   live run writes them. The point and the metrics have the same, exact setpoint.
 
 **Several runs:**
@@ -507,7 +520,8 @@ characterisation is written too.
 
 ## Offset and verdict
 
-`SessionSummary.Judge`. The offset is `meanC − setpointC`: positive when the oven runs hot. The verdict compares
+`SessionSummary.Judge`. The offset is `meanC − setpointC`, the metrics' setpoint: the point's target, which is
+less than the setting when the convection conversion was on. It is positive when the oven runs hot. The verdict compares
 the offset and its 95 % half-width with the session's `toleranceC` (T):
 
 | Condition, in order | Verdict |
@@ -569,14 +583,15 @@ The tolerance is used only in the report's "How far to trust it", at the highest
 `SessionSummary`. Used by the report's findings and its bake-and-convection table. *Usable* results are those
 with a mean.
 
-**By mode**, for each mode with usable results, Bake first, with its results sorted by setpoint:
+**By mode**, for each mode with usable results, Bake first, with its results sorted by
+[target](recording.md#testpoint) (stable):
 
 | Value | Rule |
 | --- | --- |
 | points | the number of usable results in the mode |
 | mean offset | mean of their offsets |
 | max abs offset | max of |offset| |
-| gain per degree | with at least 2 distinct setpoints, `fit(setpointC, meanC).slope`; else none |
+| gain per degree | with at least 2 distinct targets, `fit(target, meanC).slope`; else none |
 | mean swing | mean of the non-null `swingC`, or none |
 | mean cycle | mean of the non-null `cycleMinutes`, or none |
 
@@ -621,7 +636,8 @@ temperature, converted) sets `favourC`; `--adjust-model` sets the model; `--sepa
 
 ### Inputs
 
-Every result with an offset gives an adjust point: mode, `point.setpointC`, `offsetC`, `halfWidthC`, and the
+Every result with an offset gives an adjust point: mode, the point's [target](recording.md#testpoint) (its
+`setpointC`, less any convection conversion that was on), `offsetC`, `halfWidthC`, and the
 adjustment `point.adjustmentC ?? session.adjustmentC ?? 0`, in results order. The current adjustment `current`
 is `session.adjustmentC` (possibly none).
 
@@ -842,7 +858,7 @@ One row per result, in results order.
 | Column | Text |
 | --- | --- |
 | Mode | the mode |
-| Set | `Setpoint(point.setpointC)`; then ` (adj {Adjustment(point.adjustmentC)})` if `point.adjustmentC` is set and differs from `session.adjustmentC ?? 0` (an exact comparison); then ` (after a reset)` if `afterReset`; then ` (started warm)` if `startedWarm` |
+| Set | `Setpoint(point.setpointC)`; then ` (conversion on: aims at {Setpoint(target)})` if the point's convection conversion was on; then ` (adj {Adjustment(point.adjustmentC)})` if `point.adjustmentC` is set and differs from `session.adjustmentC ?? 0` (an exact comparison); then ` (after a reset)` if `afterReset`; then ` (started warm)` if `startedWarm` |
 | Measured | `T(meanC)` |
 | Offset | `D(offsetC)` |
 | ±95 % | `Span(halfWidthC)` |
@@ -873,6 +889,23 @@ Present when there is at least one line. In order:
 3. For each comparison: if significant, "At {Setpoint}, convection is {Span(Δ)} {hotter|cooler} than bake."
    (`hotter` when Δ > 0); otherwise "At {Setpoint}, bake and convection are the same within the measurement's
    uncertainty ({D(Δ)})." The setpoint is that of the group's first result.
+4. The convection conversion, if either of these applies (`ConversionFinding`); the oven is named "the
+   {oven name}'s" when the session has a profile that isn't the generic one, else "the oven's":
+   - **On.** If any result is a convection point with the conversion on: "Convection {list} {was|were} measured
+     with {oven}'s convection conversion on, so {its offset is|their offsets are} against what the oven was
+     aiming at, not the setting. For a characterisation, turn the conversion off and measure {it|them} again."
+     Each item of the list is "{Setpoint(setpointC)} (aiming at {Setpoint(target)})", in results order; the
+     singular forms are for one such result.
+   - **Possibly on.** Otherwise, unless the session's `driver` is `simulated` or the oven's conversion `k` is
+     none: `k` is the profile's `convectionConversionC` for a profile that isn't generic (none if it has
+     none), else 25/1.8. Take each comparison that is significant, with `Δ ≤ −0.8·k`, for whose
+     `SetpointKey` some convection result has no `conversionC`. If there are any: "Convection is much colder
+     than bake at {list}, and no one confirmed {oven} convection conversion was off for this run. If it was
+     on, about {Span(k, 0)} of that is the conversion, not the oven. Check the setting, and if it was on,
+     analyze the run again with --conversion-was-on (giving the convection setpoints' numbers), or measure
+     them again with it off." The list is the comparisons' `Setpoint`s.
+
+   A list in words is "a", "a and b", or "a, b and c".
 
 ### Best adjustment
 
@@ -1045,7 +1078,16 @@ These belong to a live run, not to the recorded results, and a port of `analyze`
   the oven should have moved towards the new setting by half the step (at most 25 °F, but beyond half the
   previous setpoint's swing plus 5 °F, and at most 80 % of the step). It writes `not-heading` and `heading`.
 - **The cooling wait** (`ResetWaiter`, `CoolingModel`): a Newton's-law fit that predicts when the oven is cool
-  enough for the next setpoint. It writes `reset-start` and `reset-end:`.
+  enough for the next setpoint: 10 °F above the target of the setpoint before it in the plan (or above room
+  temperature for the first). It writes `reset-start` and `reset-end:`.
+- **The convection conversion.** When a sitting is to measure convection, and the oven may have a conversion
+  (its profile has one, or it is the generic oven), `run` asks whether it is off, unless `--conversion off|on`
+  says, showing the profile's `howToTurnOffConversion` steps: *off* (0), *on, leave it* (the profile's amount,
+  or 25 °F for the generic oven), or *not sure* (the steps again and the question again; for the generic oven,
+  not known). It isn't asked with `--yes`, without a terminal, or in the simulator; the conversion is then not
+  known. Each convection prompt carries a line: "Check {oven}'s convection conversion is off. To turn it off:
+  1. …" or, with it on, "Convection conversion on: the oven aims at {Setpoint(target)}, and the app allows for
+  it." The live analyser, the heading check and the simulated oven use the target.
 
 ## Porting notes
 

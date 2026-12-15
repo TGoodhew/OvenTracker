@@ -31,11 +31,14 @@ public sealed class ResetWaiter(MeterPoller poller, RunRecorder recorder, UnitFo
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    /// <summary>The temperature a setpoint should start from: just above the setpoint before it in the plan, or near room temperature for the first.</summary>
+    /// <summary>
+    /// The temperature a setpoint should start from: just above the setpoint before it in the plan (what the oven aimed at
+    /// there), or near room temperature for the first.
+    /// </summary>
     public static double TargetFor(IReadOnlyList<TestPoint> plan, TestPoint point, double ambientC)
     {
         var i = plan.ToList().FindIndex(p => p.Index == point.Index);
-        return i > 0 ? plan[i - 1].SetpointC + Margin : ambientC + Margin;
+        return i > 0 ? plan[i - 1].TargetC + Margin : ambientC + Margin;
     }
 
     /// <summary>How far above the previous setpoint (or room temperature) still counts as ready: 10 °F.</summary>
