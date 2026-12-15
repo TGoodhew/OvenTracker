@@ -1251,9 +1251,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     if results:
         console_report.full(report)
     c.print()
-    # [link]: a hyperlink to the folder in a terminal that shows them (none in a log).
-    where = f"[link={_file_uri(out_dir)}]{ui.escape(out_dir)}[/link]" if ui.live() else ui.escape(out_dir)
-    c.print(f"Saved to {where}: report.md, results.json and readings.csv.")
+    c.print(saved_files_markup(out_dir, ui.live()))
     if info.characterise is not None and info.characterise.changed_to_c is not None:
         save_characterisation_rich(info, results, out_dir, oven_profile, save=not driver.is_simulation)
     left = sum(
@@ -1289,6 +1287,24 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
 
 class _Cancelled(Exception):
     """OperationCanceledException: Ctrl+C while waiting."""
+
+
+#: The files a run writes and shows at the end, each on a line of its own (RunCommand.SavedFiles).
+SAVED_FILES = ("report.md", "results.json", "readings.csv")
+
+
+def saved_files_markup(out_dir: str, links: bool) -> str:
+    """"Saved to {folder}:", then each saved file's full path on a line of its own, as a hyperlink to a file:// URI
+    when ``links`` (a terminal that shows them; none in a log). A bare path isn't a link a terminal can open, least of
+    all one with a space in it."""
+    from ..ui.console import escape
+
+    folder = os.path.abspath(out_dir)
+    lines = [f"Saved to {escape(folder)}:"]
+    for name in SAVED_FILES:
+        file = os.path.join(folder, name)
+        lines.append(f"  [link={_file_uri(file)}]{escape(file)}[/link]" if links else f"  {escape(file)}")
+    return "\n".join(lines)
 
 
 def _file_uri(path: str) -> str:

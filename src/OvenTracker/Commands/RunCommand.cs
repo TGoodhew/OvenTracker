@@ -798,7 +798,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         AnsiConsole.WriteLine();
         if (results.Count > 0) ConsoleReport.Full(report);
         AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine($"Saved to [link]{Markup.Escape(outDir)}[/]: report.md, results.json and readings.csv.");
+        AnsiConsole.MarkupLine(SavedFilesMarkup(outDir));
         if (info.Characterise is { ChangedToC: not null })
             SaveCharacterisation(info, results, outDir, ovenProfile, save: !driver.IsSimulation);
         var left = plan.Count(p => !results.Any(r => r.Point.Index == p.Index && r.Metrics.Reason is CompletionReason.Converged or CompletionReason.TimedOut or CompletionReason.Manual));
@@ -1052,6 +1052,29 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             : "";
         return $"Check {name} convection conversion is off.{steps}";
     }
+
+    /// <summary>The files a run writes and shows at the end, each on a line of its own.</summary>
+    public static readonly string[] SavedFiles = ["report.md", "results.json", "readings.csv"];
+
+    /// <summary>
+    /// "Saved to {folder}:", then each saved file's full path on a line of its own, as a hyperlink to a file:// URI
+    /// (a terminal that can't show links shows the path). A bare path isn't a link a terminal can open, least of all
+    /// one with a space in it.
+    /// </summary>
+    public static string SavedFilesMarkup(string outDir)
+    {
+        var folder = Path.GetFullPath(outDir);
+        var lines = new List<string> { $"Saved to {Markup.Escape(folder)}:" };
+        foreach (var name in SavedFiles)
+        {
+            var file = Path.Combine(folder, name);
+            lines.Add($"  [link={Markup.Escape(FileUri(file))}]{Markup.Escape(file)}[/]");
+        }
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>A path as a file:// URI, e.g. file:///C:/Users/Me/Documents/OvenTracker/2026-12-14%201706/report.md.</summary>
+    public static string FileUri(string path) => new Uri(Path.GetFullPath(path)).AbsoluteUri;
 
     /// <summary>Room temperature to assume when it wasn't measured or given: 70 °F.</summary>
     public const double AssumedAmbientC = 21;
