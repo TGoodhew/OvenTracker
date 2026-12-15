@@ -6,6 +6,11 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- **Fixed:** the link at the end of a run, to the run's folder, didn't open in Windows Terminal ("This link is
+  invalid"): it was the bare path, which also has a space in it. The end of a run now lists report.md,
+  results.json and readings.csv, each with its full path on a line of its own and as a file:// link. Has:
+  **both**.
+
 - **Convection conversion (#72).** Before a run with convection, the app now asks whether the oven's own
   convection conversion is off (the PHS925's Auto Recipe Conversion lowers convection settings by 25 °F),
   showing how to turn it off, and each convection prompt reminds you. The answer is saved with each convection
