@@ -8,7 +8,7 @@ from .. import ovens, probes
 from ..analysis.adjustment_advisor import AdjustModel, AdjustmentOptions, AdjustObjective
 from ..ovens import OvenProfile
 from ..probes import Sensor
-from ..units import TempUnit, UnitFormatter
+from ..units import OvenMode, TempUnit, UnitFormatter
 
 
 def parse_objective(text: str | None) -> AdjustObjective | None:
@@ -33,6 +33,13 @@ def parse_model(text: str | None) -> AdjustModel | None:
     return None
 
 
+def parse_priority(text: str) -> tuple[bool, OvenMode | None]:
+    """--priority: the mode to put first, or None for both equally. The first value is False for anything else."""
+    known = {"bake": OvenMode.Bake, "convection": OvenMode.Convection, "both": None}
+    t = text.strip().lower()
+    return t in known, known.get(t)
+
+
 @dataclass
 class SharedSettings:
     oven: str | None = None
@@ -42,6 +49,7 @@ class SharedSettings:
     adjustment: float | None = None
     objective: str | None = None
     favour: float | None = None
+    priority: str | None = None
     adjust_step: float | None = None
     adjust_range: float | None = None
     adjust_model: str | None = None
@@ -49,6 +57,8 @@ class SharedSettings:
 
     def validate(self) -> str | None:
         """An error message, or None if the options are good."""
+        if self.priority is not None and not parse_priority(self.priority)[0]:
+            return "--priority must be bake, convection or both."
         if self.objective is not None and parse_objective(self.objective) is None:
             return "--objective must be balanced or minimax."
         if self.adjust_model is not None and parse_model(self.adjust_model) is None:
@@ -77,9 +87,11 @@ class SharedSettings:
         """The adjustment options: the ones given here, over ``saved`` (from a run), over the defaults for the unit."""
         f = UnitFormatter(unit)
         o = saved if saved is not None else AdjustmentOptions.for_oven(oven if oven is not None else ovens.DEFAULT, unit)
-        # A newly chosen oven brings its own measured gains, even to options saved with a run.
+        # A newly chosen oven brings its own measured gains and the mode put first on it, even to options saved with a run.
         if saved is not None and self.oven is not None and oven is not None:
-            o = replace(o, known_gains=AdjustmentOptions.for_oven(oven, unit).known_gains)
+            o = replace(o, known_gains=AdjustmentOptions.for_oven(oven, unit).known_gains, priority_mode=oven.priority_mode)
+        if self.priority is not None:
+            o = replace(o, priority_mode=parse_priority(self.priority)[1])
         if self.adjust_step is not None:
             o = replace(o, step_c=f.delta_from_display(self.adjust_step))
         if self.adjust_range is not None:

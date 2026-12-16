@@ -26,6 +26,7 @@ public sealed record MeasuredGain(double Gain, double? HalfWidth, DateTimeOffset
 /// <param name="Gains">Gains measured by <c>characterise</c>, per mode.</param>
 /// <param name="Notes">Anything else worth showing, e.g. what the adjustment doesn't affect.</param>
 /// <param name="Source">Where the facts come from (manual pages, measurements).</param>
+/// <param name="PriorityMode">The mode its owner wants right, when one adjustment serves both (--priority); null for both equally.</param>
 public sealed record OvenProfile(
     string Key,
     string Name,
@@ -39,7 +40,8 @@ public sealed record OvenProfile(
     double? TypicalCycleMinutes = null,
     IReadOnlyDictionary<OvenMode, MeasuredGain>? Gains = null,
     IReadOnlyList<string>? Notes = null,
-    string? Source = null)
+    string? Source = null,
+    OvenMode? PriorityMode = null)
 {
     /// <summary>The generic profile, for an oven the app knows nothing about.</summary>
     public bool IsGeneric => Key == OvenProfiles.GenericKey;

@@ -237,14 +237,37 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
     public IEnumerable<string> AdviceDetails(AdjustmentAdvice a, bool steps = true)
     {
         var o = a.Options;
-        yield return o.FavourC is { } fav
-            ? $"This makes the oven right at {f.Setpoint(fav)}, the temperature you favour."
-            : o.Objective == AdjustObjective.Minimax
-                ? "This keeps the worst of the setpoints measured as close to its setting as it can."
-                : "This makes the overall error across the setpoints measured as small as it can.";
-        yield return a.WorstAfterC < AdjustmentAdvisor.WorthC
-            ? $"Afterwards every setpoint measured should be within {f.Span(a.WorstAfterC)} of its setting, which is about the probe's own accuracy."
-            : $"Afterwards the worst setpoint is still {f.Span(a.WorstAfterC)} out, so the table below says what to set to make up for it.";
+        if (a.First is { } first)
+        {
+            string name = Temp.ModeName(first), lower = name.ToLowerInvariant();
+            yield return o.FavourC is { } at
+                ? $"This makes {lower} right at {f.Setpoint(at)}, the temperature you favour, since you put {lower} first."
+                : o.Objective == AdjustObjective.Minimax
+                    ? $"This keeps the worst of the {lower} setpoints as close to its setting as it can, since you put {lower} first."
+                    : $"This makes {lower} as accurate as it can be across the setpoints measured, since you put {lower} first.";
+            var worst = a.WorstAfterIn(first);
+            yield return worst < AdjustmentAdvisor.WorthC
+                ? $"Afterwards {lower} should be within {f.Span(worst)} of its settings, which is about the probe's own accuracy."
+                : $"Afterwards the worst {lower} setpoint is still {f.Span(worst)} out, so the table below says what to set to make up for it.";
+            var other = first == OvenMode.Bake ? OvenMode.Convection : OvenMode.Bake;
+            if (a.Residuals.Any(r => r.Mode == other))
+                yield return a.WorstAfterIn(other) < AdjustmentAdvisor.WorthC
+                    ? $"{Temp.ModeName(other)} moves with it, and should be within {f.Span(a.WorstAfterIn(other))}."
+                    : $"{Temp.ModeName(other)} moves with it, and ends up as much as {f.Span(a.WorstAfterIn(other))} out, so the table below says what to set for it.";
+        }
+        else
+        {
+            yield return o.FavourC is { } fav
+                ? $"This makes the oven right at {f.Setpoint(fav)}, the temperature you favour."
+                : o.Objective == AdjustObjective.Minimax
+                    ? "This keeps the worst of the setpoints measured as close to its setting as it can."
+                    : "This makes the overall error across the setpoints measured as small as it can.";
+            yield return a.WorstAfterC < AdjustmentAdvisor.WorthC
+                ? $"Afterwards every setpoint measured should be within {f.Span(a.WorstAfterC)} of its setting, which is about the probe's own accuracy."
+                : $"Afterwards the worst setpoint is still {f.Span(a.WorstAfterC)} out, so the table below says what to set to make up for it.";
+        }
+        if (o is { SharedAcrossModes: true, PriorityMode: { } wanted } && a.Residuals.All(r => r.Mode != wanted))
+            yield return $"You put {Temp.ModeName(wanted).ToLowerInvariant()} first, but it wasn't measured here, and this adjustment would move it too. Measure it before changing the adjustment.";
         if (a.GainMeasured)
             yield return $"Measured from runs at different adjustments: each degree of adjustment moves this oven {a.Gain.ToString("F2", Inv)} degrees" +
                          (a.GainHalfWidthC is { } hw ? $" (±{hw.ToString("F2", Inv)})." : ".");

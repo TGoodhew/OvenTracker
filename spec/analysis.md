@@ -625,14 +625,20 @@ The session's `adjust`; or, if it has none, the defaults for its oven (the gener
 - the generic oven: step 1/1.8 °C and range 35/1.8 °C for a °F oven, step 1 °C and range 19 °C for a °C oven,
   sharing `true`, and `knownGains` from the profile's gains, if any;
 - another oven: its `adjustStepC`, `adjustRangeC` and `sharedAdjustment`, with its gains as `knownGains`;
-- either way objective `Balanced`, model `Shift`, and no favour.
+- either way objective `Balanced`, model `Shift`, no favour, and `priorityMode` from the profile's, if any.
 
 `run` and `analyze` build them the same way (`SharedSettings.BuildOptions`): the saved options, or the oven's
-defaults when none were saved. If options were saved and `--oven` is given, `knownGains` becomes the new oven's
-(possibly none). Then `--adjust-step` and `--adjust-range` (converted from the unit) replace the step and range;
+defaults when none were saved. If options were saved and `--oven` is given, `knownGains` and `priorityMode`
+become the new oven's (possibly none). `--priority` then sets `priorityMode`: `bake`, `convection`, or `both` for
+none; anything else is an error. Then `--adjust-step` and `--adjust-range` (converted from the unit) replace the step and range;
 `--objective` sets the objective, and clears the favour unless `--favour` is also given; `--favour` (a
 temperature, converted) sets `favourC`; `--adjust-model` sets the model; `--separate-adjustments` sets
 `sharedAcrossModes` false.
+
+`run --priority` is remembered: when recording starts, it's saved as the oven profile's `priorityMode`, changing
+nothing else in the profile as it is on disk. Not for the generic profile (a message says so) or a simulation.
+`analyze --priority` is for that analysis only. Before a run with both modes on one adjustment and a
+`priorityMode`, the app says which mode the best adjustment puts first.
 
 ### Inputs
 
@@ -675,7 +681,9 @@ With a current adjustment, `lo = −rangeC − current` and `hi = rangeC − cur
 setting within the range. Without one, how much of the range is left can't be known, so only the changes that
 are impossible from every setting are ruled out: `lo = −2·rangeC`, `hi = 2·rangeC`.
 
-All the following are over the points now, each with its mode's gain g.
+All the following are over the points now, each with its mode's gain g. With a `priorityMode` that has any of
+them, they are over that mode's points only; the errors after the change, and everything else in the advice, still
+cover both modes.
 
 1. If every point's gain is at most 0.05, the adjustment doesn't move the oven: the change is 0, not clamped.
 2. **Favour**, when `favourC` is set. It takes the place of the objective, so `--favour` can't be given with
@@ -960,7 +968,25 @@ Otherwise, when the new setting is known: "{scope}: set the oven's thermostat ad
 {Adjustment(newSetting)} (it's {Adjustment(current)} now)." Otherwise: "{scope}: change the oven's thermostat
 adjustment by {D(change, 0)}, from whatever it is set to now."
 
-**Details**, in order, each when it applies:
+The advice puts a mode **first** when it has no mode of its own (it's for both) and its residuals include the
+options' `priorityMode`.
+
+**Details**, in order, each when it applies. When a mode is first, these take the place of 1 and 2, with {mode} its
+name in lower case:
+
+- With a favour: "This makes {mode} right at {Setpoint(favourC)}, the temperature you favour, since you put {mode}
+  first."; else with Minimax: "This keeps the worst of the {mode} setpoints as close to its setting as it can, since
+  you put {mode} first."; else "This makes {mode} as accurate as it can be across the setpoints measured, since you
+  put {mode} first."
+- With `w` the largest |error after| in that mode: if `w < WorthC`, "Afterwards {mode} should be within {Span(w)} of
+  its settings, which is about the probe's own accuracy."; else "Afterwards the worst {mode} setpoint is still
+  {Span(w)} out, so the table below says what to set to make up for it."
+- If the other mode was measured, with `w` its largest: if `w < WorthC`, "{Other} moves with it, and should be within
+  {Span(w)}."; else "{Other} moves with it, and ends up as much as {Span(w)} out, so the table below says what to set
+  for it."
+
+Either way, after 2: if the adjustment is shared and no residual is in the `priorityMode`, "You put {mode} first, but
+it wasn't measured here, and this adjustment would move it too. Measure it before changing the adjustment."
 
 1. With a favour: "This makes the oven right at {Setpoint(favourC)}, the temperature you favour."; else with
    Minimax: "This keeps the worst of the setpoints measured as close to its setting as it can."; else "This

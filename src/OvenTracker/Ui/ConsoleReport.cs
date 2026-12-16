@@ -98,7 +98,7 @@ public static class ConsoleReport
     static void Adjustment(Report report, AdjustmentAdvice a)
     {
         var residuals = report.ResidualRows(a).ToList();
-        var good = residuals.All(r => r[^1] != "No");
+        var good = residuals.All(r => r[^1] != "No" || (a.First is { } first && r[0] != Temp.ModeName(first)));
         var what = new Grid().AddColumn().AddColumn();
         foreach (var (label, value) in report.AdviceSummary(a))
             what.AddRow($"[grey]{Markup.Escape(label)}[/]", label == Report.SetItTo || label == Report.ChangeItBy ? $"[bold][green]{Markup.Escape(value)}[/][/]" : Markup.Escape(value));

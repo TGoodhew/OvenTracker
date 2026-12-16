@@ -36,7 +36,7 @@ from ..units import OvenMode, TempUnit, UnitFormatter, mode_name, parse_unit
 from .analyze import load as load_run
 from .analyze import save_characterisation_rich
 from .names import APP_NAME
-from .shared import SharedSettings
+from .shared import SharedSettings, parse_priority
 
 #: Room temperature to assume when it wasn't measured or given: 70 °F.
 ASSUMED_AMBIENT_C = 21.0
@@ -377,6 +377,24 @@ def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: 
             )
             return None
         c.print(f"[grey]To check it: {ui.escape(steps)}[/]")
+
+
+def save_priority(oven: OvenProfile, mode: OvenMode | None, oven_folder: str | None = None) -> str | None:
+    """Saves the mode put first (--priority) in the oven's profile, as it is on disk, for later runs. What to say about
+    it, as markup; None when nothing changed. Not for the generic profile, which stands for every oven."""
+    from ..ui import console as ui
+
+    if oven.is_generic:
+        return "[yellow]--priority is used for this run but can't be remembered for the generic oven: choose yours with --oven.[/]"
+    now = ovens.find(oven.key, oven_folder) or oven
+    if now.priority_mode == mode:
+        return None
+    try:
+        ovens.save(replace(now, priority_mode=mode), oven_folder)
+    except OSError as ex:
+        return f"[yellow]Couldn't save --priority for later runs: {ui.escape(str(ex))}[/]"
+    what = f"puts {mode_name(mode).lower()} first" if mode is not None else "weighs bake and convection equally"
+    return f"[green]Saved[/] for the {ui.escape(now.name)}: the best adjustment {what}."
 
 
 def offer_gain_update(
@@ -877,6 +895,9 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
             row.append("[green]done[/]" if tp not in todo else "[yellow]redo[/]" if tp.index in done_indexes else "to do")
         plan_table.add_row(*(markup(x) for x in row))
     c.print(plan_table)
+    weighing = s.build_options(unit, resumed.info.adjust if resumed is not None else None, oven_profile)
+    if len(modes) > 1 and weighing.shared_across_modes and weighing.priority_mode is not None:
+        c.print(f"[grey]The best adjustment will put {mode_name(weighing.priority_mode).lower()} first (--priority both weighs the modes equally).[/]")
     if not s.grouped and len(modes) > 1:
         c.print("[grey]The modes alternate at each setpoint, so the oven only ever heats up between them and bake and convection are compared under the same conditions.[/]")
 
@@ -979,6 +1000,10 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     if not driver.is_simulation:
         app_settings.last_oven = oven_profile.key
         app_settings.save()
+        if s.priority is not None:
+            said = save_priority(oven_profile, parse_priority(s.priority)[1])
+            if said is not None:
+                c.print(said)
 
     recorder = RunRecorder(out_dir, info, append=resumed is not None)
     # A simulation's readings carry its own, faster clock: its events take the time of the latest reading, so

@@ -6,6 +6,14 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- **Putting bake or convection first (#78).** When one adjustment serves both modes and they need different
+  ones, `--priority bake` (or `convection`) gets that mode right, and the report says how far out the other ends up
+  and what to set for it. `run` saves the choice in the oven's profile; `--priority both` goes back to weighing the
+  modes equally, which is still the default. Has: **both**.
+
+- **Fixed:** saving gains from `characterise` or `analyze --save-gains` wrote back the oven's profile as it was
+  when the run started, losing anything saved to it since. Has: **both**.
+
 - **Updating the oven's gains (#75).** At the end of a run, the app compares it with the earlier runs of the same
   oven, made with the same meter and probe at other thermostat adjustments. If together they measure a different
   gain from the one saved in the oven's profile, it shows both and asks whether to update the profile. The run's

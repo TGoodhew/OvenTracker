@@ -63,6 +63,7 @@ SHARED = [
     Opt("--adjustment", "DEG", "float", "adjustment", "The oven's thermostat adjustment (offset) setting during the run, in the oven's unit, e.g. -10. Recorded, so the app can say what to set it to, and can measure how far the adjustment moves the oven from runs at different settings."),
     Opt("--objective", "AIM", "str", "objective", "What the recommended adjustment makes smallest: balanced (the overall error, the default) or minimax (the worst setpoint's error)."),
     Opt("--favour", "TEMP", "float", "favour", "Make the oven right at this temperature, in the oven's unit (e.g. the one you bake at most), rather than across all of them."),
+    Opt("--priority", "MODE", "str", "priority", "With one adjustment for bake and convection, the mode to get right: bake, convection, or both (weighed equally, the default). The other mode moves with it, and the report says what to set for that one. run saves it in the oven's profile, so it only needs giving once."),
     Opt("--adjust-step", "DEG", "float", "adjust_step", "The oven's adjustment step, in its unit. Default 1."),
     Opt("--adjust-range", "DEG", "float", "adjust_range", "How far the oven's adjustment goes either way, in its unit. Default 35 °F / 19 °C (the GE PHS925 goes to ±35 °F)."),
     Opt("--adjust-model", "MODEL", "str", "adjust_model", "How the adjustment is assumed to act until runs at different settings measure it: shift (the same at every setting, the default) or gain (scaled by the oven's own error slope)."),

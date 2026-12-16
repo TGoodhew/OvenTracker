@@ -127,7 +127,7 @@ def _adjustment(report: Report, a: AdjustmentAdvice) -> None:
     """One recommendation: what to set, in a panel; what to know about it; and what it does at each setpoint."""
     c = ui.get()
     residuals = report.residual_rows(a)
-    good = all(r[-1] != "No" for r in residuals)
+    good = all(r[-1] != "No" or (a.first is not None and r[0] != mode_name(a.first)) for r in residuals)
     what = grid()
     for label, value in report.advice_summary(a):
         shown = f"[bold][green]{ui.escape(value)}[/][/]" if label in (SET_IT_TO, CHANGE_IT_BY) else ui.escape(value)

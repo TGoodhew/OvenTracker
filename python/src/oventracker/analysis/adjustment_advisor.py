@@ -41,6 +41,8 @@ class AdjustmentOptions:
     model: AdjustModel = AdjustModel.Shift
     shared_across_modes: bool = True
     known_gains: dict[OvenMode, float] | None = None
+    #: With one adjustment for both modes, the mode to get right; None weighs them equally.
+    priority_mode: OvenMode | None = None
 
     @staticmethod
     def for_unit(unit: TempUnit) -> "AdjustmentOptions":
@@ -51,9 +53,13 @@ class AdjustmentOptions:
     def for_oven(oven: Any, unit: TempUnit) -> "AdjustmentOptions":
         """The defaults for a known oven; the generic profile gives the unit's defaults."""
         if oven.is_generic:
-            return replace(AdjustmentOptions.for_unit(unit), known_gains=_profile_gains(oven))
+            return replace(AdjustmentOptions.for_unit(unit), known_gains=_profile_gains(oven), priority_mode=oven.priority_mode)
         return AdjustmentOptions(
-            oven.adjust_step_c, oven.adjust_range_c, shared_across_modes=oven.shared_adjustment, known_gains=_profile_gains(oven)
+            oven.adjust_step_c,
+            oven.adjust_range_c,
+            shared_across_modes=oven.shared_adjustment,
+            known_gains=_profile_gains(oven),
+            priority_mode=oven.priority_mode,
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -65,6 +71,7 @@ class AdjustmentOptions:
             "model": self.model,
             "sharedAcrossModes": self.shared_across_modes,
             "knownGains": self.known_gains,
+            "priorityMode": self.priority_mode,
         }
 
     @staticmethod
@@ -72,6 +79,7 @@ class AdjustmentOptions:
         if d is None:
             return None
         kg = d.get("knownGains")
+        first = d.get("priorityMode")
         return AdjustmentOptions(
             float(d.get("stepC", 0)),
             float(d.get("rangeC", 0)),
@@ -80,6 +88,7 @@ class AdjustmentOptions:
             parse_enum(AdjustModel, d.get("model", 0)),
             bool(d.get("sharedAcrossModes", True)),
             None if kg is None else {parse_enum(OvenMode, k): float(v) for k, v in kg.items()},
+            None if first is None else parse_enum(OvenMode, first),
         )
 
 
@@ -166,6 +175,16 @@ class AdjustmentAdvice:
     def worst_after_c(self) -> float:
         return 0.0 if not self.residuals else max(abs(r.after_c) for r in self.residuals)
 
+    @property
+    def first(self) -> OvenMode | None:
+        """The mode this puts first, when it's for both modes and was worked out from that one alone; otherwise None."""
+        first = self.options.priority_mode
+        return first if self.mode is None and first is not None and any(r.mode == first for r in self.residuals) else None
+
+    def worst_after_in(self, mode: OvenMode) -> float:
+        """The worst error left in one mode."""
+        return max((abs(r.after_c) for r in self.residuals if r.mode == mode), default=0.0)
+
     def to_json(self) -> dict[str, Any]:
         return {
             "changeC": self.change_c,
@@ -245,7 +264,9 @@ def _advise_group(
     # from any setting in the range are certain: up to twice the range either way.
     lo = -options.range_c - current_c if current_c is not None else -2 * options.range_c
     hi = options.range_c - current_c if current_c is not None else 2 * options.range_c
-    change, clamped = _best(now, options, G, lo, hi)
+    # A mode put first is the only one fitted; the other moves with it.
+    fitted = [p for p in now if p.mode == options.priority_mode] or now
+    change, clamped = _best(fitted, options, G, lo, hi)
 
     residuals = [Residual(p.mode, p.setpoint_c, p.offset_c, p.offset_c + G(p.mode) * change, p.half_width_c) for p in now]
     used = list(gains.values())

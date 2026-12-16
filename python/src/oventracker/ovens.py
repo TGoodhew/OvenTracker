@@ -52,6 +52,8 @@ class OvenProfile:
     gains: dict[OvenMode, MeasuredGain] | None = field(default=None)
     notes: list[str] | None = None
     source: str | None = None
+    #: The mode its owner wants right, when one adjustment serves both (--priority); None for both equally.
+    priority_mode: OvenMode | None = None
 
     @property
     def is_generic(self) -> bool:
@@ -78,6 +80,7 @@ class OvenProfile:
             "gains": self.gains,
             "notes": self.notes,
             "source": self.source,
+            "priorityMode": self.priority_mode,
             "isGeneric": self.is_generic,
             "defaultMaxMinutes": self.default_max_minutes,
         }
@@ -87,6 +90,7 @@ class OvenProfile:
         if d is None:
             return None
         gains = d.get("gains")
+        first = d.get("priorityMode")
         return OvenProfile(
             key=d.get("key"),  # type: ignore[arg-type]
             name=d.get("name"),  # type: ignore[arg-type]
@@ -103,6 +107,7 @@ class OvenProfile:
             else {parse_enum(OvenMode, k): MeasuredGain.from_json(v) for k, v in gains.items()},
             notes=opt_str_list(d.get("notes")),
             source=d.get("source"),
+            priority_mode=None if first is None else parse_enum(OvenMode, first),
         )
 
 

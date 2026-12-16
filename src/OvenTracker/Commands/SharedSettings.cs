@@ -38,6 +38,10 @@ public abstract class SharedSettings : CommandSettings
     [Description("Make the oven right at this temperature, in the oven's unit (e.g. the one you bake at most), rather than across all of them.")]
     public double? Favour { get; set; }
 
+    [CommandOption("--priority <MODE>")]
+    [Description("With one adjustment for bake and convection, the mode to get right: bake, convection, or both (weighed equally, the default). The other mode moves with it, and the report says what to set for that one. run saves it in the oven's profile, so it only needs giving once.")]
+    public string? Priority { get; set; }
+
     [CommandOption("--adjust-step <DEG>")]
     [Description("The oven's adjustment step, in its unit. Default 1.")]
     public double? AdjustStep { get; set; }
@@ -68,8 +72,18 @@ public abstract class SharedSettings : CommandSettings
         _ => null,
     };
 
+    /// <summary>--priority: the mode to put first, or null for both equally. <c>Ok</c> is false for anything else.</summary>
+    public static (bool Ok, OvenMode? Mode) ParsePriority(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "bake" => (true, OvenMode.Bake),
+        "convection" => (true, OvenMode.Convection),
+        "both" => (true, null),
+        _ => (false, null),
+    };
+
     public override ValidationResult Validate()
     {
+        if (Priority is not null && !ParsePriority(Priority).Ok) return ValidationResult.Error("--priority must be bake, convection or both.");
         if (Objective is not null && ParseObjective(Objective) is null) return ValidationResult.Error("--objective must be balanced or minimax.");
         if (AdjustModel is not null && ParseModel(AdjustModel) is null) return ValidationResult.Error("--adjust-model must be shift or gain.");
         if (AdjustStep is <= 0) return ValidationResult.Error("--adjust-step must be positive.");
@@ -91,8 +105,9 @@ public abstract class SharedSettings : CommandSettings
     {
         var f = new UnitFormatter(unit);
         var o = saved ?? AdjustmentOptions.For(oven ?? OvenProfiles.Default, unit);
-        // A newly chosen oven brings its own measured gains, even to options saved with a run.
-        if (saved is not null && Oven is not null && oven is not null) o = o with { KnownGains = AdjustmentOptions.For(oven, unit).KnownGains };
+        // A newly chosen oven brings its own measured gains and the mode put first on it, even to options saved with a run.
+        if (saved is not null && Oven is not null && oven is not null) o = o with { KnownGains = AdjustmentOptions.For(oven, unit).KnownGains, PriorityMode = oven.PriorityMode };
+        if (Priority is not null) o = o with { PriorityMode = ParsePriority(Priority).Mode };
         if (AdjustStep is { } step) o = o with { StepC = f.DeltaFromDisplay(step) };
         if (AdjustRange is { } range) o = o with { RangeC = f.DeltaFromDisplay(range) };
         if (ParseObjective(Objective) is { } objective) o = o with { Objective = objective, FavourC = Favour is null ? null : o.FavourC };

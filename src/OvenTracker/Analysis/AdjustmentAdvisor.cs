@@ -25,6 +25,7 @@ public enum AdjustModel
 /// <param name="FavourC">Make the oven right at this temperature, rather than across all of them.</param>
 /// <param name="SharedAcrossModes">One adjustment for bake and convection, as on most ovens.</param>
 /// <param name="KnownGains">Gains measured on this oven before (its profile's, from characterise), used when the runs don't measure one.</param>
+/// <param name="PriorityMode">With one adjustment for both modes, the mode to get right; null weighs them equally.</param>
 public sealed record AdjustmentOptions(
     double StepC,
     double RangeC,
@@ -32,7 +33,8 @@ public sealed record AdjustmentOptions(
     double? FavourC = null,
     AdjustModel Model = AdjustModel.Shift,
     bool SharedAcrossModes = true,
-    IReadOnlyDictionary<OvenMode, double>? KnownGains = null)
+    IReadOnlyDictionary<OvenMode, double>? KnownGains = null,
+    OvenMode? PriorityMode = null)
 {
     /// <summary>The defaults for an oven that works in this unit: 1° steps, up to ±35 °F (±19 °C).</summary>
     public static AdjustmentOptions For(TempUnit unit) =>
@@ -43,8 +45,8 @@ public sealed record AdjustmentOptions(
     /// profile gives the unit's defaults, so a °C oven gets 1 °C steps.
     /// </summary>
     public static AdjustmentOptions For(Ovens.OvenProfile oven, TempUnit unit) => oven.IsGeneric
-        ? For(unit) with { KnownGains = Gains(oven) }
-        : new(oven.AdjustStepC, oven.AdjustRangeC, SharedAcrossModes: oven.SharedAdjustment, KnownGains: Gains(oven));
+        ? For(unit) with { KnownGains = Gains(oven), PriorityMode = oven.PriorityMode }
+        : new(oven.AdjustStepC, oven.AdjustRangeC, SharedAcrossModes: oven.SharedAdjustment, KnownGains: Gains(oven), PriorityMode: oven.PriorityMode);
 
     static IReadOnlyDictionary<OvenMode, double>? Gains(Ovens.OvenProfile oven) =>
         oven.Gains is { Count: > 0 } g ? g.ToDictionary(kv => kv.Key, kv => kv.Value.Gain) : null;
@@ -108,6 +110,13 @@ public sealed record AdjustmentAdvice(
     IReadOnlyDictionary<OvenMode, ModeGain>? Gains = null)
 {
     public double WorstAfterC => Residuals.Count == 0 ? 0 : Residuals.Max(r => Math.Abs(r.AfterC));
+
+    /// <summary>The mode this puts first, when it's for both modes and was worked out from that one alone; otherwise null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OvenMode? First => Mode is null && Options.PriorityMode is { } first && Residuals.Any(r => r.Mode == first) ? first : null;
+
+    /// <summary>The worst error left in one mode.</summary>
+    public double WorstAfterIn(OvenMode mode) => Residuals.Where(r => r.Mode == mode).Select(r => Math.Abs(r.AfterC)).DefaultIfEmpty(0).Max();
 }
 
 /// <summary>
@@ -163,7 +172,9 @@ public static class AdjustmentAdvisor
         // from any setting in the range are certain: up to twice the range either way.
         var lo = currentC is { } now0 ? -options.RangeC - now0 : -2 * options.RangeC;
         var hi = currentC is { } now1 ? options.RangeC - now1 : 2 * options.RangeC;
-        var (change, clamped) = Best(now, options, G, lo, hi);
+        // A mode put first is the only one fitted; the other moves with it.
+        var fitted = options.PriorityMode is { } first && now.Any(p => p.Mode == first) ? now.Where(p => p.Mode == first).ToList() : now;
+        var (change, clamped) = Best(fitted, options, G, lo, hi);
 
         var residuals = now.Select(p => new Residual(p.Mode, p.SetpointC, p.OffsetC, p.OffsetC + G(p.Mode) * change, p.HalfWidthC)).ToList();
         var used = gains.Values.ToList();

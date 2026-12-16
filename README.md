@@ -301,7 +301,8 @@ oven's own steps (1 °F, up to ±35 °F, by default). Tell the app the oven's cu
 or `--adjustment`), and the report says what to set it to. When the error changes with temperature, no
 single setting fixes it all, so the report also shows what's left at each setpoint and what to set to make
 up for it. `--objective minimax` keeps the worst setpoint as close as it can, and `--favour 350` makes the
-oven right at 350 °F.
+oven right at 350 °F. If bake and convection share the adjustment and need different ones, `--priority bake`
+(or `convection`) gets that mode right and says what to set for the other; `run` remembers it for the oven.
 
 How far the adjustment really moves the oven differs from oven to oven, and the app assumes 1:1 until it's
 measured. `characterise` measures it, for any oven, in one (resumable) session:

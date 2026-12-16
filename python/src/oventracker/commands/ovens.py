@@ -111,6 +111,13 @@ def _show(p: OvenProfile, f: UnitFormatter) -> None:
         row("Measured gain", Text("\n".join(lines)))
     else:
         row("Measured gain", Text.from_markup(f"[grey]not measured: assumed 1:1 ({APP_NAME} characterise measures it)[/]"))
+    if p.shared_adjustment:
+        row(
+            "Best adjustment",
+            Text(f"puts {mode_name(p.priority_mode).lower()} first")
+            if p.priority_mode is not None
+            else Text.from_markup("weighs bake and convection equally [grey](run --priority bake or convection puts one first)[/]"),
+        )
     if p.notes:
         row("Notes", Text("\n".join(p.notes)))
     if p.source is not None:

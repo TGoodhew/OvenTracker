@@ -300,6 +300,7 @@ Every field is always written. A reader should take the default for any that is 
 | `model` | `Shift` \| `Gain` | yes | How the adjustment is assumed to act when not measured. Default `Shift`. |
 | `sharedAcrossModes` | boolean | yes | One adjustment for bake and convection. Default true. |
 | `knownGains` | object: mode → number | no | Gains measured on this oven before (from its profile), e.g. `{ "Bake": 0.9 }`. |
+| `priorityMode` | `Bake` \| `Convection` | no | With one adjustment for both modes, the mode to get right. Absent: both equally. |
 
 ### OvenProfile
 
@@ -318,6 +319,7 @@ Every field is always written. A reader should take the default for any that is 
 | `gains` | object: mode → [MeasuredGain](#measuredgain) | no | Gains measured by characterise. |
 | `notes` | array of strings | no | Anything else worth showing. |
 | `source` | string | no | Where the facts come from. |
+| `priorityMode` | `Bake` \| `Convection` | no | The mode the best adjustment puts first, when one adjustment serves both (`run --priority`). |
 | `isGeneric` | boolean | yes | Computed: `key` is `generic`. Written, not read. |
 | `defaultMaxMinutes` | number, min | yes | Computed: `max(120, 60 + 6·typicalCycleMinutes)`, or 120 without a cycle. Written, not read. |
 

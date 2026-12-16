@@ -269,6 +269,7 @@ def save_characterisation_rich(
     else:
         import time
 
+        oven = ovens.find(oven.key, oven_folder) or oven  # as it's saved now: the run's copy may be older
         gains = dict(oven.gains or {})
         for mode, g in ch.measured_gains(DateTimeOffset.from_timestamp_local(time.time())).items():
             gains[mode] = g

@@ -132,7 +132,8 @@
           "type": "object",
           "propertyNames": { "$ref": "#/$defs/modeKeys" },
           "additionalProperties": { "type": "number" }
-        }
+        },
+        "priorityMode": { "enum": ["Bake", "Convection"], "description": "With one adjustment for both modes, the mode to get right." }
       }
     },
     "measuredGain": {
@@ -169,6 +170,7 @@
         },
         "notes": { "type": "array", "items": { "type": "string" } },
         "source": { "type": "string" },
+        "priorityMode": { "enum": ["Bake", "Convection"], "description": "The mode the best adjustment puts first." },
         "isGeneric": { "type": "boolean", "description": "Computed: key is \"generic\". Written, not read." },
         "defaultMaxMinutes": { "type": "number", "description": "Computed: max(120, 60 + 6·typicalCycleMinutes), or 120. Written, not read." }
       }

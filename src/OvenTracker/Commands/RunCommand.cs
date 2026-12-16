@@ -475,6 +475,8 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             planTable.AddRow(row.ToArray());
         }
         AnsiConsole.Write(planTable);
+        if (modes.Count > 1 && s.BuildOptions(unit, resumed?.Info.Adjust, ovenProfile) is { SharedAcrossModes: true, PriorityMode: { } priority })
+            AnsiConsole.MarkupLine($"[grey]The best adjustment will put {Temp.ModeName(priority).ToLowerInvariant()} first (--priority both weighs the modes equally).[/]");
         if (!s.Grouped && modes.Count > 1)
             AnsiConsole.MarkupLine("[grey]The modes alternate at each setpoint, so the oven only ever heats up between them and bake and convection are compared under the same conditions.[/]");
 
@@ -544,6 +546,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         {
             appSettings.LastOven = ovenProfile.Key;
             appSettings.Save();
+            if (s.Priority is not null && SavePriority(ovenProfile, SharedSettings.ParsePriority(s.Priority).Mode) is { } saved) AnsiConsole.MarkupLine(saved);
         }
         using var recorder = new RunRecorder(outDir, info, append: resumed is not null);
         // A simulation's readings carry its own, faster clock: its events take the time of the latest reading, so
@@ -858,12 +861,27 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                                    "then save them with [bold]oventracker analyze \"" + Markup.Escape(folder) + "\" --oven <yours> --save-gains[/].[/]");
         else
         {
+            oven = OvenProfiles.Find(oven.Key, ovenFolder) ?? oven; // as it's saved now: the run's copy may be older
             var gains = new Dictionary<OvenMode, MeasuredGain>(oven.Gains ?? new Dictionary<OvenMode, MeasuredGain>());
             foreach (var (mode, g) in ch.MeasuredGains(DateTimeOffset.Now)) gains[mode] = g;
             var path = OvenProfiles.Save(oven with { Gains = gains }, ovenFolder);
             AnsiConsole.MarkupLine($"[green]Saved the measured gains to the {Markup.Escape(oven.Name)}'s profile[/]: {Markup.Escape(path)}. Later runs use them.");
         }
         return ch;
+    }
+
+    /// <summary>
+    /// Saves the mode put first (--priority) in the oven's profile, as it is on disk, for later runs. What to say about
+    /// it, as markup; null when nothing changed. Not for the generic profile, which stands for every oven.
+    /// </summary>
+    internal static string? SavePriority(OvenProfile oven, OvenMode? mode, string? ovenFolder = null)
+    {
+        if (oven.IsGeneric) return "[yellow]--priority is used for this run but can't be remembered for the generic oven: choose yours with --oven.[/]";
+        var now = OvenProfiles.Find(oven.Key, ovenFolder) ?? oven;
+        if (now.PriorityMode == mode) return null;
+        try { OvenProfiles.Save(now with { PriorityMode = mode }, ovenFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"[yellow]Couldn't save --priority for later runs: {Markup.Escape(ex.Message)}[/]"; }
+        return $"[green]Saved[/] for the {Markup.Escape(now.Name)}: the best adjustment {(mode is { } m ? $"puts {Temp.ModeName(m).ToLowerInvariant()} first" : "weighs bake and convection equally")}.";
     }
 
     /// <summary>
