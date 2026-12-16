@@ -318,7 +318,9 @@ highest and lowest again. Then it writes `characterisation.md` with:
 - the best adjustment.
 
 It saves the gains to the oven's profile, so later recommendations use them. `analyze --save-gains` does the
-same from runs you've already made at two adjustments. [How the oven's control responds to its
+same from runs you've already made at two adjustments. An ordinary `run` helps too: if you've measured the same
+oven before at another adjustment, with the same meter and probe, the app works out the gain from all those runs
+and asks whether to update the saved one. [How the oven's control responds to its
 adjustment](docs/oven-control-model.md) explains the method.
 
 ## Other meters

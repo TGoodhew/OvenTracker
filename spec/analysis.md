@@ -773,6 +773,31 @@ or, if that moves it by less than `2·stepC`, the same the other way. Phase 2 me
 the next indexes, the highest setpoint in each planned mode in turn, then the lowest in each (once if they are
 the same). The session gets `adjustmentC = to`, `characterise.changedToC = to` and `changedAt`.
 
+## Updating the gains
+
+`GainUpdate.cs`. At the end of a `run` (one with a terminal, without `--yes`, that didn't stop on an error, isn't a
+simulation or a characterise run, and whose oven isn't the generic one), before the report is shown.
+
+**Usable results.** `Converged`, `metPrecision`, with an offset, and with a known adjustment
+(`point.adjustmentC ?? session.adjustmentC`). A convection result also needs its `conversionC`, unless the oven's
+profile says it has no conversion. Each gives the advisor's point: mode, target, offset, half-width, adjustment.
+
+**Earlier runs.** Each folder in the runs folder, except this run's, whose `results.json` can be read, has the same
+`driver` (not `simulated`), the same `oven.key` (not `generic`) and the same `sensor.name`, all present, and has at
+least one usable result.
+
+**Review.** Over the earlier runs' points and this run's together, for each mode where a point of this run shares
+its `SetpointKey` with one whose adjustment is at least `2·stepC` away: the mode's gain as in
+[the advisor](#gains), with no known gains. The mode is left out if the gain isn't measured, or its half-width
+is missing or over 0.2. Each setpoint's own gain is worked out the same way from its points alone; it is **odd** if
+it is further than `0.25 + its half-width` from the mode's. The mode is **suspect** if any setpoint is odd, or its
+gain is outside 0.5 to 1.5. It **changes** if no gain is saved, or the two differ to two decimals.
+
+If any mode changes, the app shows each mode's saved and measured gain and asks whether to update the profile. The
+default is yes, or no if any mode is suspect. Yes saves each reviewed mode's gain, half-width and the time, over the
+profile as it is on disk, and the session's `oven.gains` and `adjust.knownGains` become the profile's before
+`session.json`, `results.json` and `report.md` are written again.
+
 ## The report
 
 `Report.cs`. `report.md`, `report-reanalysed.md` and `report-combined.md` are the same report. It has to match
@@ -944,7 +969,9 @@ adjustment by {D(change, 0)}, from whatever it is set to now."
    setting, which is about the probe's own accuracy."; else "Afterwards the worst setpoint is still
    {Span(worstAfter)} out, so the table below says what to set to make up for it."
 3. If `gainMeasured`: "Measured from runs at different adjustments: each degree of adjustment moves this oven
-   {gain F2} degrees", then " (±{gainHalfWidth F2})." when it has a half-width, else "."; else, with model `Gain`
+   {gain F2} degrees", then " (±{gainHalfWidth F2})." when it has a half-width, else "."; else, if
+   `gainFromProfile`: "Using the gain measured on this oven before (saved in its profile): each degree of
+   adjustment moves it {gain F2} degrees."; else, with model `Gain`
    and `|gain − 1| > 1e-6`: "This assumes the adjustment is scaled by the oven's own error slope, so each degree
    moves it {gain F2} degrees. That hasn't been measured; see docs/oven-control-model.md."; else "This assumes
    the adjustment moves the oven by the same amount at every setting. That hasn't been measured for this oven:
@@ -956,11 +983,9 @@ adjustment by {D(change, 0)}, from whatever it is set to now."
    adjustment. Give it with --adjustment and the app will say what to set it to."
 6. If `curved`: "The error bends with temperature rather than following a straight line, so where it matters,
    use the table of what to set."
-7. If `gainFromProfile`: "Using the gain measured on this oven before (its profile, from characterise): each
-   degree of adjustment moves it {gain F2} degrees."
-8. If `|deltaToDisplay(change)| ≥ 0.5` and the session's oven isn't generic and has `howToChange` steps: "To set
+7. If `|deltaToDisplay(change)| ≥ 0.5` and the session's oven isn't generic and has `howToChange` steps: "To set
    it on the {oven name}: 1. {step} 2. {step} …" (numbered, joined by single spaces).
-9. If `tooFewSetpoints`: "{reason} Worth adding: {the setpoints to add, rounded, joined ", "}." Rounded is
+8. If `tooFewSetpoints`: "{reason} Worth adding: {the setpoints to add, rounded, joined ", "}." Rounded is
    `Setpoint(fromDisplay(round(toDisplay(c) / step) · step))`, with step 25 for °F and 10 for °C.
 
 Each detail is written `- {detail}`.

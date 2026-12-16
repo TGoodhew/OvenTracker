@@ -25,8 +25,7 @@ Run 2026-12-14 17:06 with EEVblog 121GW on ble:00:00:00:00:00:00. A setpoint is 
 
 - This makes the overall error across the setpoints measured as small as it can.
 - Afterwards the worst setpoint is still 33.2 °F out, so the table below says what to set to make up for it.
-- This assumes the adjustment moves the oven by the same amount at every setting. That hasn't been measured for this oven: after adjusting, run the same setpoints again and analyze both runs together (see docs/oven-control-model.md).
-- Using the gain measured on this oven before (its profile, from characterise): each degree of adjustment moves it 0.58 degrees.
+- Using the gain measured on this oven before (saved in its profile): each degree of adjustment moves it 0.58 degrees.
 - To set it on the GE Profile PHS925ST1SS: 1. Touch BROIL HI/LO and BAKE at the same time until the display shows SF. 2. Touch BAKE. The display shows the adjustment set now. 3. Touch BAKE again to switch between positive (hotter) and negative (cooler). 4. Type the amount on the number pads, e.g. 1 then 0 for 10. 5. Check the display shows the right sign, then touch START.
 - With one setpoint per mode, the app can't tell an error that's the same at every setting from one that grows with temperature. Worth adding: 300 °F, 400 °F.
 

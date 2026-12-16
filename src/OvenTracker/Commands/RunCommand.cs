@@ -796,6 +796,14 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
 
         var report = SaveResults();
         AnsiConsole.WriteLine();
+        // Before the report, since its best adjustment depends on the gains. Characterise saves its own.
+        if (interactive && !s.Yes && failure is null && !ct.IsCancellationRequested && !driver.IsSimulation && info.Characterise is null
+            && await OfferGainUpdateAsync(info, results, outDir, RunsFolder(), null, ct) is { } updated)
+        {
+            info = updated;
+            recorder.UpdateSession(info);
+            report = SaveResults();
+        }
         if (results.Count > 0) ConsoleReport.Full(report);
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine(SavedFilesMarkup(outDir));
@@ -856,6 +864,49 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             AnsiConsole.MarkupLine($"[green]Saved the measured gains to the {Markup.Escape(oven.Name)}'s profile[/]: {Markup.Escape(path)}. Later runs use them.");
         }
         return ch;
+    }
+
+    /// <summary>
+    /// When this run, with the earlier ones of the same oven, measures its gains and they differ from the ones saved in
+    /// its profile: shows both, asks whether to update the profile, and does. The session with the new gains, for the
+    /// report; null when nothing changed.
+    /// </summary>
+    /// <param name="ovenFolder">Where oven profiles are saved; the usual folder when null (tests give their own).</param>
+    internal static async Task<SessionInfo?> OfferGainUpdateAsync(SessionInfo info, IReadOnlyList<PointResult> results, string outDir, string runsFolder,
+        string? ovenFolder, CancellationToken ct)
+    {
+        if (info.Oven is not { IsGeneric: false } ranWith) return null;
+        var oven = OvenProfiles.Find(ranWith.Key, ovenFolder) ?? ranWith; // as it's saved now
+        var report = new Report(info, results);
+        if (GainUpdate.Review(GainUpdate.Usable(info, results), GainUpdate.EarlierRuns(runsFolder, outDir, info), report.AdjustOptions, oven.Gains) is not { Changes: true } review)
+            return null;
+        ConsoleReport.Gains(report, review, oven);
+        bool yes;
+        try
+        {
+            // A suspect gain is only saved by someone who says so.
+            yes = await new ConfirmationPrompt($"Update the gain saved for the {Markup.Escape(oven.Name)}?") { DefaultValue = !review.Suspect }.ShowAsync(AnsiConsole.Console, ct);
+        }
+        catch (OperationCanceledException) { yes = false; }
+        if (!yes)
+        {
+            AnsiConsole.MarkupLine("[grey]The saved gain is left as it was. The app asks again after the next run.[/]");
+            AnsiConsole.WriteLine();
+            return null;
+        }
+        var gains = new Dictionary<OvenMode, MeasuredGain>(oven.Gains ?? new Dictionary<OvenMode, MeasuredGain>());
+        foreach (var m in review.Modes) gains[m.Mode] = new MeasuredGain(m.Gain, m.HalfWidth, DateTimeOffset.Now);
+        oven = oven with { Gains = gains };
+        try { OvenProfiles.Save(oven, ovenFolder); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AnsiConsole.MarkupLine($"[red]Couldn't save the gain: {Markup.Escape(ex.Message)}[/]");
+            AnsiConsole.WriteLine();
+            return null;
+        }
+        AnsiConsole.MarkupLine("[green]Saved.[/] The report below uses it, and so do later runs.");
+        AnsiConsole.WriteLine();
+        return info with { Oven = oven, Adjust = report.AdjustOptions with { KnownGains = gains.ToDictionary(g => g.Key, g => g.Value.Gain) } };
     }
 
     /// <summary>Without a terminal nothing can be asked, so a new run needs these given. Null if nothing is missing.</summary>

@@ -2,13 +2,29 @@
 
 from __future__ import annotations
 
+from typing import Iterable, Sequence
+
 from rich import box
 from rich.text import Text
 
+from ..analysis.adjustment_advisor import AdjustmentAdvice
+from ..analysis.gain_update import GainReview
 from ..analysis.session_summary import PointResult, Verdict, judge
 from ..analysis.setpoint_analyzer import CompletionReason
 from ..netfmt import fixed
-from ..session.report import COMPARISON_COLUMNS, DIAL_COLUMNS, POINT_COLUMNS, RESIDUAL_COLUMNS, Report, aims_at, minutes, verdict_text
+from ..ovens import OvenProfile
+from ..session.report import (
+    CHANGE_IT_BY,
+    COMPARISON_COLUMNS,
+    DIAL_COLUMNS,
+    POINT_COLUMNS,
+    RESIDUAL_COLUMNS,
+    SET_IT_TO,
+    Report,
+    aims_at,
+    minutes,
+    verdict_text,
+)
 from ..units import mode_name
 from . import console as ui
 from .dashboard import offset_markup
@@ -54,48 +70,144 @@ def point_summary(report: Report, r: PointResult) -> None:
 
 
 def full(report: Report) -> None:
+    """The whole report, for reading at the end of a run: the tables first, then what they mean, then what to set, so
+    the answer is what's left on the screen. report.md has the same with the explanations in full."""
     c = ui.get()
     c.print(Rule("[orange1]Results[/]"))
-    # The full row is too wide for most windows, so the console shows it as two tables.
-    accuracy = [0, 1, 2, 3, 4, 5, 6, 8]
-    behaviour = [0, 1, 9, 10, 7, 11, 12]
-    point_rows = list(report.point_rows())
-    t = table([POINT_COLUMNS[i] for i in accuracy], title="Accuracy", no_wrap=True)
-    for _, v, cells in point_rows:
-        row = [cell(cells[i], fold=True) for i in accuracy]
-        row[5] = cell(cells[accuracy[5]], style=verdict_color(v), fold=True)
-        t.add_row(*row)
-    c.print(t)
-    how = table([POINT_COLUMNS[i] for i in behaviour], title="Getting there", no_wrap=True)
-    for _, _, cells in point_rows:
-        how.add_row(*(cell(cells[i], fold=True) for i in behaviour))
-    c.print(how)
+    # The full row is too wide for most windows, so the console shows it as two tables, each mode's setpoints together.
+    # How many cycles each used, and how the modes' swings and times compare, are in report.md.
+    accuracy = [0, 1, 2, 3, 4, 5]
+    behaviour = [0, 1, 6, 7, 8, 9, 10, 11]
+    point_rows = sorted(report.point_rows(), key=lambda r: r[0].point.mode)
+    _heading("How accurate it is")
+    _by_mode(
+        [POINT_COLUMNS[i] for i in accuracy],
+        [[(cells[i], verdict_color(v) if i in (3, 5) else "") for i in accuracy] for _, v, cells in point_rows],
+        no_wrap=True,
+    )
+    _heading("How it behaved")
+    _by_mode([POINT_COLUMNS[i] for i in behaviour], [[(cells[i], "") for i in behaviour] for _, _, cells in point_rows], no_wrap=True)
 
     comparison = list(report.comparison_rows())
     if comparison:
-        ct = table(COMPARISON_COLUMNS, title="Bake and convection")
+        _heading("Bake against convection")
+        shown = 5  # the rest is in the table above
+        ct = table(COMPARISON_COLUMNS[:shown])
         for r in comparison:
-            ct.add_row(*(Text(x) for x in r))
+            ct.add_row(*(Text(x, style="bold" if i == 3 else "") for i, x in enumerate(r[:shown])))
         c.print(ct)
 
-    for line in report.findings():
-        c.print(Text.from_markup("[bold]•[/] ") + Text(line))
-    for line in report.durations():
-        c.print(Text.from_markup("[grey]•[/] ") + Text(line))
-
-    for a in report.advice():
+    modes = list(report.mode_findings())
+    if modes:
         c.print()
-        c.print(Rule("[orange1]Best adjustment[/]"))
-        c.print(Text(report.advice_headline(a), style="bold"))
-        for line in report.advice_details(a):
-            c.print(Text.from_markup("[grey]•[/] ") + Text(line))
-        rt = table(RESIDUAL_COLUMNS)
-        for r in report.residual_rows(a):
-            rt.add_row(*(Text(x) for x in r))
-        c.print(rt)
-        dial = list(report.dial_rows(a))
+        c.print(Rule("[orange1]What it means[/]"))
+        for m in modes:
+            c.print()
+            c.print(f"[bold]{mode_name(m.mode)}[/] [{'green' if m.within else 'red'}]{ui.escape(m.average)}[/]")
+            _bullets(x for x in (m.shape, m.swing) if x is not None)
+    conversion = report.conversion_finding()
+    if conversion is not None:
+        c.print()
+        c.print(Panel(Text(conversion), header="[yellow]Convection conversion[/]", border=box.ROUNDED, border_style="yellow"))
+
+    advice = report.advice()
+    if not advice:
+        return
+    c.print()
+    c.print(Rule("[orange1]Best adjustment[/]"))
+    for a in advice:
+        _adjustment(report, a)
+    steps = report.how_to_adjust()
+    if steps is not None and any(report.changes_anything(a) for a in advice):
+        _heading(f"To set it on the {report.info.oven.name}")  # type: ignore[union-attr]
+        _pairs((f"[orange1]{i + 1}.[/]", step) for i, step in enumerate(steps))
+
+
+def _adjustment(report: Report, a: AdjustmentAdvice) -> None:
+    """One recommendation: what to set, in a panel; what to know about it; and what it does at each setpoint."""
+    c = ui.get()
+    residuals = report.residual_rows(a)
+    good = all(r[-1] != "No" for r in residuals)
+    what = grid()
+    for label, value in report.advice_summary(a):
+        shown = f"[bold][green]{ui.escape(value)}[/][/]" if label in (SET_IT_TO, CHANGE_IT_BY) else ui.escape(value)
+        what.add_row(Text.from_markup(f"[grey]{ui.escape(label)}[/]"), Text.from_markup(shown))
+    _heading(report.scope(a))
+    c.print(Panel(what, border=box.ROUNDED, border_style="green" if good else "yellow"))
+    c.print()
+    _bullets(report.advice_details(a, steps=False))
+
+    # The setting that makes up for what's left goes on the same row, where any setpoint needs one.
+    _heading("After adjusting" if report.changes_anything(a) else "As it is")
+    dial = {(r[0], r[1]): r[2] for r in report.dial_rows(a)}
+    rows = []
+    for r in residuals:
+        color = {"Yes": "green", "No": "red"}.get(r[-1], "yellow")
+        row = [(x, color if i in (3, len(r) - 1) else "") for i, x in enumerate(r)]
         if dial:
-            d = table(DIAL_COLUMNS, title="What to set after adjusting")
-            for r in dial:
-                d.add_row(*(Text(x) for x in r))
-            c.print(d)
+            needed = dial.get((r[0], r[1]))
+            row.append((needed, "bold") if needed is not None else (r[1], "grey"))
+        rows.append(row)
+    _by_mode([*RESIDUAL_COLUMNS, DIAL_COLUMNS[2]] if dial else RESIDUAL_COLUMNS, rows)
+
+
+def gains(report: Report, review: GainReview, oven: OvenProfile) -> None:
+    """The gains this run and the earlier ones measure, beside the saved ones, before asking whether to update them."""
+    c = ui.get()
+    f = report.f
+    c.print(Rule("[orange1]How far the adjustment moves your oven[/]"))
+    c.print()
+    runs = "the earlier run" if len(review.runs) == 1 else f"the {len(review.runs)} earlier runs"
+    c.print(f"The gain is how many degrees the oven moves for each degree of adjustment. This run and {runs} at other settings measure it:")
+    for r in review.runs:
+        at = " and ".join(dict.fromkeys(report.adjustment(p.adjustment_c) for p in r.points))
+        c.print(f"  [grey]{r.started.wall():%Y-%m-%d %H:%M}, adjustment {ui.escape(at)}[/]")
+    c.print()
+    t = table(["Mode", "Saved", "Measured", "±95 %", "At each setpoint"])
+    for m in review.modes:
+        t.add_row(
+            Text(mode_name(m.mode), style="bold"),
+            Text(fixed(m.saved, 2) if m.saved is not None else "none"),
+            Text.from_markup(f"[bold][{'yellow' if m.suspect else 'green'}]{fixed(m.gain, 2)}[/][/]"),
+            Text(fixed(m.half_width, 2)),
+            Text(", ".join(f"{f.setpoint(sp)}: {fixed(g, 2)}" for sp, g in m.setpoints)),
+        )
+    c.print(t)
+    for m in review.modes:
+        if m.suspect:
+            why = "setpoints disagree about the gain" if m.odd else "gain should be near 1"
+            c.print(f"[yellow]{mode_name(m.mode)}'s {why}, so one of the measurements may be bad. It's safer not to save it.[/]")
+    c.print()
+
+
+def _heading(text: str) -> None:
+    """A table's heading, with a blank line above it."""
+    c = ui.get()
+    c.print()
+    c.print(f"[bold]{ui.escape(text)}[/]")
+
+
+def _by_mode(headers: Sequence[str], rows: Sequence[Sequence[tuple[str, str]]], no_wrap: bool = False) -> None:
+    """A table whose rows start with the mode: it's named once, and a blank row parts it from the next. Each cell is
+    its text and its style."""
+    t = table(headers, no_wrap=no_wrap)
+    mode: str | None = None
+    for r in rows:
+        if mode is not None and r[0][0] != mode:
+            t.add_row(*("" for _ in r))
+        first = cell("" if r[0][0] == mode else r[0][0], style="bold", fold=no_wrap)
+        t.add_row(first, *(cell(x, style=style, fold=no_wrap) for x, style in r[1:]))
+        mode = r[0][0]
+    ui.get().print(t)
+
+
+def _bullets(lines: Iterable[str]) -> None:
+    _pairs(("[grey]•[/]", line) for line in lines)
+
+
+def _pairs(lines: Iterable[tuple[str, str]]) -> None:
+    """Lines with a mark in front, wrapped text lining up under the text rather than the mark."""
+    g = grid(no_wrap_first=True)
+    for mark, text in lines:
+        g.add_row(Text.from_markup(mark), Text(text))
+    ui.get().print(g)
