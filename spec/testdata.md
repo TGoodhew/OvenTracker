@@ -39,6 +39,7 @@ The cases replay each run alone. Some also change options:
 - `--precision`, `--tolerance` and `--probe`;
 - `--objective minimax`;
 - `--favour`, for one mode, and for bake and convection on one shared adjustment;
+- `--priority bake`, for bake and convection on one shared adjustment;
 - a `--precision` tighter than the run reached, so the recorded reason is kept and `metPrecision` is false;
 - `--conversion-was-on`, for one setpoint of the real run (`real-conversion-on`) and for `all` of a simulated
   one. `real-conversion` is the real run as recorded, whose report says the cold convection may be the

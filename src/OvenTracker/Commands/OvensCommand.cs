@@ -71,6 +71,7 @@ public sealed class OvensCommand : Command<OvensSettings>
         Row("Measured gain", p.Gains is { Count: > 0 } g
             ? Markup.Escape(string.Join("\n", g.Select(kv => $"{Temp.ModeName(kv.Key)}: {kv.Value.Gain.ToString("F2", Inv)}{(kv.Value.HalfWidth is { } hw ? $" ±{hw.ToString("F2", Inv)}" : "")} ({kv.Value.MeasuredOn.ToLocalTime():yyyy-MM-dd})")))
             : "[grey]not measured: assumed 1:1 (oventracker characterise measures it)[/]");
+        if (p.SharedAdjustment) Row("Best adjustment", p.PriorityMode is { } first ? $"puts {Temp.ModeName(first).ToLowerInvariant()} first" : "weighs bake and convection equally [grey](run --priority bake or convection puts one first)[/]");
         if (p.Notes is { Count: > 0 } notes) Row("Notes", Markup.Escape(string.Join("\n", notes)));
         if (p.Source is not null) Row("Source", Markup.Escape(p.Source));
         AnsiConsole.Write(new Panel(grid).Header($"[bold]{Markup.Escape(p.Name)}[/]").Border(BoxBorder.Rounded));

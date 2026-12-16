@@ -353,16 +353,26 @@ class Report:
         f = self.f
         info = self.info
         o = a.options
-        if o.favour_c is not None:
+        if a.first is not None:
+            yield from self._priority_details(a, a.first)
+        elif o.favour_c is not None:
             yield f"This makes the oven right at {f.setpoint(o.favour_c)}, the temperature you favour."
         elif o.objective == AdjustObjective.Minimax:
             yield "This keeps the worst of the setpoints measured as close to its setting as it can."
         else:
             yield "This makes the overall error across the setpoints measured as small as it can."
-        if a.worst_after_c < WORTH_C:
+        if a.first is not None:
+            pass  # said above, for each mode
+        elif a.worst_after_c < WORTH_C:
             yield f"Afterwards every setpoint measured should be within {f.span(a.worst_after_c)} of its setting, which is about the probe's own accuracy."
         else:
             yield f"Afterwards the worst setpoint is still {f.span(a.worst_after_c)} out, so the table below says what to set to make up for it."
+        wanted = o.priority_mode
+        if o.shared_across_modes and wanted is not None and all(r.mode != wanted for r in a.residuals):
+            yield (
+                f"You put {mode_name(wanted).lower()} first, but it wasn't measured here, and this adjustment would move it too. "
+                "Measure it before changing the adjustment."
+            )
         if a.gain_measured:
             yield (
                 f"Measured from runs at different adjustments: each degree of adjustment moves this oven {fixed(a.gain, 2)} degrees"
@@ -394,6 +404,30 @@ class Report:
             yield f"To set it on the {info.oven.name}: " + " ".join(f"{i + 1}. {step}" for i, step in enumerate(change))  # type: ignore[union-attr]
         if a.too_few_setpoints is not None:
             yield f"{a.too_few_setpoints} Worth adding: {', '.join(self._rounded_setpoint(c) for c in a.add_setpoints_c)}."
+
+    def _priority_details(self, a: AdjustmentAdvice, first: OvenMode) -> Iterator[str]:
+        """What a recommendation that puts one mode first does, for that mode and then the other."""
+        f = self.f
+        o = a.options
+        lower = mode_name(first).lower()
+        if o.favour_c is not None:
+            yield f"This makes {lower} right at {f.setpoint(o.favour_c)}, the temperature you favour, since you put {lower} first."
+        elif o.objective == AdjustObjective.Minimax:
+            yield f"This keeps the worst of the {lower} setpoints as close to its setting as it can, since you put {lower} first."
+        else:
+            yield f"This makes {lower} as accurate as it can be across the setpoints measured, since you put {lower} first."
+        worst = a.worst_after_in(first)
+        if worst < WORTH_C:
+            yield f"Afterwards {lower} should be within {f.span(worst)} of its settings, which is about the probe's own accuracy."
+        else:
+            yield f"Afterwards the worst {lower} setpoint is still {f.span(worst)} out, so the table below says what to set to make up for it."
+        other = OvenMode.Convection if first == OvenMode.Bake else OvenMode.Bake
+        if any(r.mode == other for r in a.residuals):
+            left = a.worst_after_in(other)
+            if left < WORTH_C:
+                yield f"{mode_name(other)} moves with it, and should be within {f.span(left)}."
+            else:
+                yield f"{mode_name(other)} moves with it, and ends up as much as {f.span(left)} out, so the table below says what to set for it."
 
     def _rounded_setpoint(self, c: float) -> str:
         """A setpoint to suggest, rounded to one people would set: 25 °F or 10 °C."""

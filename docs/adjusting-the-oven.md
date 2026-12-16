@@ -89,6 +89,9 @@ Things worth knowing:
 - **The PHS925 has one adjustment for bake and convection**, so by default the app finds the one value that
   suits both (see [Convection](#convection-and-auto-recipe-conversion)). If the two need different
   corrections, the table of what to set covers the difference.
+- **If you mostly use one mode, put it first:** `--priority bake` makes bake as accurate as it can be, and the
+  table says what to set for convection instead. Give it to `run` once and the app remembers it for your oven
+  (`--priority both` undoes it). On `analyze` it's for that analysis only.
 - **"Best" is the smallest overall error** across the setpoints you ran. If most of your baking is at one
   temperature, `--favour 350` makes the oven right there instead, and `--objective minimax` keeps the worst
   setpoint as close as it can. Both work with `analyze`, so you can try them on a run you've already done:

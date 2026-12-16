@@ -148,6 +148,9 @@ at one temperature, `--favour 350` on `analyze` makes the oven right there inste
 OvenTracker analyze "Documents\OvenTracker\<the run's folder>" --favour 350
 ```
 
+If you mostly use bake and your oven has one adjustment for bake and convection, `--priority bake` gets bake right
+and says what to set for convection.
+
 ## 8. Set the adjustment
 
 Enter the setting the report gives, using the steps it prints for your oven. On the PHS925:

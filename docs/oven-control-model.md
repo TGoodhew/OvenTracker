@@ -50,6 +50,11 @@ than twice the range).
 Most ovens have one adjustment for bake and convection, so by default the app fits both modes' setpoints
 together. `--separate-adjustments` gives each mode its own recommendation.
 
+If the two modes need very different adjustments, the one that suits both suits neither. `--priority bake` (or
+`convection`) fits that mode's setpoints alone, with whichever objective is chosen; the other mode moves with it,
+and the report says how far out it ends up and what to set for it. `run --priority` saves the choice in the oven's
+profile, and `--priority both` goes back to weighing them equally.
+
 The report then shows:
 
 - **the setting to enter.** If the run recorded the current adjustment (`--adjustment`, or the answer to the

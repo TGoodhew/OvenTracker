@@ -85,6 +85,7 @@ The example's values are an illustration, not checked against that oven. Use you
 | `typicalCycleMinutes` | optional | How often the thermostat cycles. A run's report gives it, as *Cycle* in the setpoint table. |
 | `gains` | written by `characterise`, `analyze --save-gains`, or `run` when you say yes | Measured gains per mode, with uncertainty and date. Leave it out. |
 | `notes` | optional | Anything else worth knowing, e.g. what the adjustment doesn't affect. |
+| `priorityMode` | written by `run --priority` | `Bake` or `Convection`: the mode the best adjustment puts first, when one adjustment serves both. Leave it out. |
 | `source` | optional, but please give it | Where the facts come from: manual and pages, or what you measured. |
 
 `OvenTracker ovens` warns about a file it can't read. If a built-in profile would suit other owners of
