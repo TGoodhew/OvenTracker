@@ -788,7 +788,7 @@ least one usable result.
 
 **Review.** Over the earlier runs' points and this run's together, for each mode where a point of this run shares
 its `SetpointKey` with one whose adjustment is at least `2·stepC` away: the mode's gain as in
-[the advisor](#the-advice), with no known gains. The mode is left out if the gain isn't measured, or its half-width
+[the advisor](#gains), with no known gains. The mode is left out if the gain isn't measured, or its half-width
 is missing or over 0.2. Each setpoint's own gain is worked out the same way from its points alone; it is **odd** if
 it is further than `0.25 + its half-width` from the mode's. The mode is **suspect** if any setpoint is odd, or its
 gain is outside 0.5 to 1.5. It **changes** if no gain is saved, or the two differ to two decimals.
