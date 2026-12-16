@@ -13,6 +13,8 @@ testdata/
   cases/<case>/args.txt                   the arguments to analyze, one per line ("runs/…" is relative to testdata/)
   cases/<case>/expected/                  what analyze --out writes: report-*.md, results-*.json, and for a
                                           characterise run characterisation.md and characterisation.json
+  screens/start-*.txt                     the screen before a run at two widths, as text: each implementation's tests draw
+                                          it and compare (StartScreenTests.cs, test_start_screen.py)
   regenerate.ps1                          rewrites every expected/ folder from the C# app
   tools/make_synthetic.py                 makes the synthetic runs
   tools/compare.py                        compares two output folders within the tolerances below

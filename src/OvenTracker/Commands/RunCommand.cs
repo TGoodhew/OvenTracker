@@ -8,13 +8,14 @@ using OvenTracker.Session;
 using OvenTracker.Ui;
 using Spectre.Console;
 using Spectre.Console.Cli;
+using Spectre.Console.Rendering;
 
 namespace OvenTracker.Commands;
 
 public class RunSettings : SharedSettings
 {
     [CommandOption("--meter <DRIVER>")]
-    [Description("Which kind of meter: u1253b (the default), 34401a (with a type K thermocouple), 121gw (EEVblog, Bluetooth LE), ut60bt (UNI-T, Bluetooth LE), or simulated. [bold]oventracker meters[/] lists them and what each can see.")]
+    [Description("Which kind of meter: u1253b (the default), 34401a (with a type K thermocouple), 121gw (EEVblog, Bluetooth LE), ut60bt (UNI-T, Bluetooth LE), or simulated. [cyan]oventracker meters[/] lists them and what each can see.")]
     public string? Meter { get; set; }
 
     [CommandOption("-r|--resource <WHERE>")]
@@ -294,8 +295,8 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             // Not when the error just shown already says it (a driver may put its help in the error).
             if (driver.NotFoundHelp.Length > 0 && !(found?.Error ?? "").Contains(driver.NotFoundHelp, StringComparison.Ordinal))
                 AnsiConsole.MarkupLine(Markup.Escape(driver.NotFoundHelp));
-            AnsiConsole.MarkupLine($"[bold]oventracker meters[/] lists what each kind of meter can see. Give the meter's location with [bold]--resource[/] " +
-                                   $"({Markup.Escape(driver.ResourceHelp)}), or another kind of meter with [bold]--meter[/] ({Markup.Escape(MeterDrivers.Names)}).");
+            AnsiConsole.MarkupLine($"[cyan]oventracker meters[/] lists what each kind of meter can see. Give the meter's location with [cyan]--resource[/] " +
+                                   $"({Markup.Escape(driver.ResourceHelp)}), or another kind of meter with [cyan]--meter[/] ({Markup.Escape(MeterDrivers.Names)}).");
             return 1;
         }
 
@@ -327,8 +328,8 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                 });
             }
             var about = new List<string>();
-            if (config is not null) about.Add($"Meter set to {Markup.Escape(config.Description)}");
-            if (meter.ReadBatteryPercent() is { } b) about.Add($"battery {b.ToString("F0", Inv)} %");
+            if (config is not null) about.Add($"Meter set to [bold]{Markup.Escape(config.Description)}[/]");
+            if (meter.ReadBatteryPercent() is { } b) about.Add($"battery {BatteryText.Markup(b)}");
             if (about.Count > 0) AnsiConsole.MarkupLine(string.Join(", ", about) + ".");
         }
         var oven = meter as IOvenSimulation;
@@ -347,7 +348,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         if (first.Status == ReadingStatus.Overload)
             AnsiConsole.MarkupLine("[yellow]The meter reads OL: the probe isn't connected (or is broken).[/]");
         else if (first.Celsius is { } c0 && !driver.IsSimulation)
-            AnsiConsole.MarkupLine($"The probe reads {Markup.Escape(new UnitFormatter(Temp.ParseUnit(s.Unit) ?? TempUnit.Celsius).T(c0))} now.");
+            AnsiConsole.MarkupLine($"The probe reads [bold]{Markup.Escape(new UnitFormatter(Temp.ParseUnit(s.Unit) ?? TempUnit.Celsius).T(c0))}[/] now.");
         AnsiConsole.WriteLine();
 
         // 2. What to test: asked, or the saved run's when resuming.
@@ -398,8 +399,11 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         var adjustmentC = s.AdjustmentC(unit) ?? resumed?.Info.AdjustmentC;
         if (adjustmentC is null && !driver.IsSimulation && !s.Yes && interactive)
         {
-            if (!ovenProfile.IsGeneric && ovenProfile.HowToRead is { Count: > 0 } read)
-                AnsiConsole.MarkupLine($"[grey]To see it on the {Markup.Escape(ovenProfile.Name)}: {Markup.Escape(string.Join(" ", read.Select((step, i) => $"{i + 1}. {step}")))}[/]");
+            if (StepList.For(ovenProfile, ovenProfile.HowToRead, $"To see the adjustment on the {ovenProfile.Name}") is { } read)
+            {
+                AnsiConsole.Write(read.Render());
+                AnsiConsole.WriteLine();
+            }
             var answer = await new TextPrompt<string>($"What is the oven's thermostat adjustment set to now, in {f.Symbol}? [grey](0 if it has never been changed; Enter if you don't know)[/]")
                 .AllowEmpty()
                 .Validate(t => t.Trim().Length == 0 || double.TryParse(t, System.Globalization.NumberStyles.Float, Inv, out _)
@@ -436,7 +440,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         var todo = ResumeOrder(plan, done.Select(d => d.Point.Index), redo, resumed?.Info.AdjustmentC);
         if (resumed is not null && todo.Count == 0 && resumed.Info.Characterise is not { ChangedToC: null })
         {
-            AnsiConsole.MarkupLine($"[green]Every setpoint in {Markup.Escape(resumed.Folder)} is already done.[/] [bold]oventracker analyze[/] re-reads it.");
+            AnsiConsole.MarkupLine($"[green]Every setpoint in {Markup.Escape(resumed.Folder)} is already done.[/] [cyan]oventracker analyze[/] re-reads it.");
             meter.Dispose();
             return 0;
         }
@@ -448,37 +452,22 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                                 && todo.Any(p => p.Mode == OvenMode.Convection);
 
         // 3. Explain, then go.
-        AnsiConsole.Write(new Panel(new Markup(
-                "[bold]Before you start[/]\n" +
-                "• Put the thermocouple tip in the [bold]centre of the oven[/], on the middle shelf, clear of the racks and walls (clip the lead to a rack so the tip hangs free). Run the lead out under the door seal; the meter stays outside.\n" +
-                "• Check the thermocouple's insulation is rated for your highest setpoint.\n" +
-                "• Leave the door shut while a setpoint is being measured. If it gets opened, press [bold]R[/] twice to restart that setpoint.\n" +
-                "• When the oven beeps or shows it is preheated, press [bold]P[/]: the report shows how true that signal was.\n" +
-                (todo.Any(p => p.Mode == OvenMode.Convection) && !willAskConversion ? ConvectionNote(ovenProfile, f) : "") +
-                "\n[bold]How long it takes[/]\n" +
-                $"The app finds when the oven has settled, then measures whole thermostat cycles until the mean is known to ±{Markup.Escape(f.Span(options.PrecisionC))} (at least {options.MinCycles} cycles). " +
-                "It learns your oven's cycle as it goes and shows the time left. As a rough guide, the first setpoint from cold takes about an hour and each one after it 20–45 min.")).
-            Border(BoxBorder.Rounded).BorderColor(Color.Grey35));
-
+        string? carryingOn = null;
         if (resumed is not null)
         {
             var again = todo.Count(p => done.Any(d => d.Point.Index == p.Index));
-            AnsiConsole.MarkupLine($"[bold]Carrying on[/] {Markup.Escape(resumed.Folder)}: {plan.Count - todo.Count} of {plan.Count} setpoints done" +
-                                   (again > 0 ? $", and {again} to measure again." : "."));
+            carryingOn = $"{resumed.Folder}: {plan.Count - todo.Count} of {plan.Count} setpoints done" + (again > 0 ? $", and {again} to measure again." : ".");
         }
-        var planTable = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey35).AddColumn("#").AddColumn("Mode").AddColumn("Setting");
-        if (resumed is not null) planTable.AddColumn("");
-        foreach (var tp in plan)
-        {
-            var row = new List<string> { tp.Index.ToString(Inv), Temp.ModeName(tp.Mode), Markup.Escape(f.Setpoint(tp.SetpointC)) };
-            if (resumed is not null) row.Add(!todo.Contains(tp) ? "[green]done[/]" : done.Any(d => d.Point.Index == tp.Index) ? "[yellow]redo[/]" : "to do");
-            planTable.AddRow(row.ToArray());
-        }
-        AnsiConsole.Write(planTable);
-        if (modes.Count > 1 && s.BuildOptions(unit, resumed?.Info.Adjust, ovenProfile) is { SharedAcrossModes: true, PriorityMode: { } priority })
-            AnsiConsole.MarkupLine($"[grey]The best adjustment will put {Temp.ModeName(priority).ToLowerInvariant()} first (--priority both weighs the modes equally).[/]");
-        if (!s.Grouped && modes.Count > 1)
-            AnsiConsole.MarkupLine("[grey]The modes alternate at each setpoint, so the oven only ever heats up between them and bake and convection are compared under the same conditions.[/]");
+        new StartScreen(f,
+            plan.Select(p => (p, resumed is null ? null
+                : !todo.Contains(p) ? "[green]done[/]" : done.Any(d => d.Point.Index == p.Index) ? "[yellow]redo[/]" : "to do")).ToList(),
+            carryingOn,
+            Alternates: !s.Grouped && modes.Count > 1,
+            Adjustment: adjustmentC is { } setTo ? new Report(new SessionInfo("", DateTimeOffset.Now, "", "", unit, 0, new AnalysisOptions(), []), []).Adjustment(setTo) : null,
+            Priority: modes.Count > 1 && s.BuildOptions(unit, resumed?.Info.Adjust, ovenProfile) is { SharedAcrossModes: true, PriorityMode: { } priority } ? priority : null,
+            options,
+            HottestC: todo.Count > 0 ? todo.Max(p => p.SetpointC) : null,
+            Conversion: todo.Any(p => p.Mode == OvenMode.Convection) && !willAskConversion ? StartScreen.ConversionNote(ovenProfile, conversionGiven, f) : null).Write();
 
         // The probe: the one given, or what the meter (or the saved run) says. Warn about setpoints near its rating.
         var sensor = s.ResolveSensor(resumed?.Info.Sensor ?? config?.Sensor, unit);
@@ -500,19 +489,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         // A warm oven at the start of a new session: the first setpoint is meant to start from cold.
         var startsWarmC = resumed is null && first.Celsius is { } warmC && todo.Count > 0
                           && warmC > ResetWaiter.TargetFor(plan, todo[0], ambientC ?? AssumedAmbientC) ? warmC : (double?)null;
-        if (startsWarmC is { } warm)
-        {
-            var coldC = ResetWaiter.TargetFor(plan, todo[0], ambientC ?? AssumedAmbientC);
-            AnsiConsole.Write(new Panel(new Markup(
-                    $"[bold]The oven is warm: {Markup.Escape(f.T(warm, 0))}.[/] The first setpoint is meant to start from cold " +
-                    $"(below {Markup.Escape(f.T(coldC, 0))}), so that its time to temperature and first peak are like-for-like.\n" +
-                    "On the next screen, press [bold]W[/] to let it cool first: the app shows it cooling and, after a few minutes, predicts how long it will take. " +
-                    "Or start anyway, and the report marks the first setpoint [italic]started warm[/] (its mean is unaffected).\n" +
-                    (ambientC is null
-                        ? $"[grey]Room temperature is assumed to be {Markup.Escape(f.T(AssumedAmbientC, 0))}, since the oven isn't cold. If it isn't, give it with --ambient.[/]"
-                        : $"[grey]Room temperature: {Markup.Escape(f.T(ambientC.Value, 0))}.[/]")))
-                .Header("[yellow]Warm oven[/]").Border(BoxBorder.Rounded).BorderColor(Color.Yellow));
-        }
+        if (startsWarmC is { } warm) StartScreen.Warm(f, warm, ResetWaiter.TargetFor(plan, todo[0], ambientC ?? AssumedAmbientC), ambientC, AssumedAmbientC);
 
         if (!s.Yes && interactive && !await new ConfirmationPrompt("Ready to start?").ShowAsync(AnsiConsole.Console, ct)) return 0;
 
@@ -572,6 +549,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         var prompt = new ChangePrompt(poller, recorder, f, TimeSpan.FromMinutes(s.Remind));
         var ask = ChangePrompt.ShouldAsk(s.Yes, driver.IsSimulation, !Console.IsInputRedirected);
         string? lastDone = null; // what was just finished, for the prompt
+        var howToSet = StepList.For(ovenProfile, ovenProfile.HowToChange, $"To set it on the {ovenProfile.Name}");
 
         // results.json and report.md as they stand: after each setpoint, and at the end.
         Report SaveResults()
@@ -599,14 +577,11 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             var which = these.Count == 1 ? $"Setpoint {these[0]} is" : $"Setpoints {string.Join(", ", these)} are";
             if (ask)
             {
-                var steps = ovenProfile.HowToChange is { Count: > 0 } h && !ovenProfile.IsGeneric
-                    ? $" To set it on the {ovenProfile.Name}: {string.Join(" ", h.Select((x, i) => $"{i + 1}. {x}"))}"
-                    : "";
                 var change = ovenAdjustmentC is { } from
                     ? $"Change the oven's thermostat adjustment from {report.Adjustment(from)} to {toText}."
                     : $"Check the oven's thermostat adjustment is {toText}, and set it if it isn't.";
-                var text = $"{(lastDone is null ? "" : lastDone + " ")}{which} measured at an adjustment of {toText}. {change}{steps}";
-                if (!await prompt.AskToSetAdjustmentAsync(text, toText, ct))
+                var text = $"{(lastDone is null ? "" : lastDone + " ")}{which} measured at an adjustment of {toText}. {change}";
+                if (!await prompt.AskToSetAdjustmentAsync(text, toText, howToSet, ct))
                 {
                     AnsiConsole.MarkupLine("[yellow]Stopped before changing the adjustment. Carry on later with --resume: it asks for it again.[/]");
                     return false;
@@ -644,12 +619,9 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
 
             if (ask)
             {
-                var steps = ovenProfile.HowToChange is { Count: > 0 } h && !ovenProfile.IsGeneric
-                    ? $" To set it on the {ovenProfile.Name}: {string.Join(" ", h.Select((x, i) => $"{i + 1}. {x}"))}"
-                    : "";
                 var doneText = $"Phase 1 is done. Now change the oven's thermostat adjustment from {report.Adjustment(from)} to {toText}, " +
-                               $"and leave it there for phase 2.{steps}";
-                if (!await prompt.AskToSetAdjustmentAsync(doneText, toText, ct))
+                               $"and leave it there for phase 2.";
+                if (!await prompt.AskToSetAdjustmentAsync(doneText, toText, howToSet, ct))
                 {
                     AnsiConsole.MarkupLine("[yellow]Stopped before phase 2. Carry on later with --resume: it asks for the change again.[/]");
                     return false;
@@ -689,7 +661,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             {
                 var point = todo[ti];
                 AnsiConsole.WriteLine();
-                AnsiConsole.Write(new Rule($"[orange1]{point.Index} of {plan.Count}: {Temp.ModeName(point.Mode)} {Markup.Escape(f.Setpoint(point.SetpointC))}[/]").LeftJustified());
+                AnsiConsole.Write(new Rule($"[grey]{point.Index} of {plan.Count}:[/] {Theme.Mode(point.Mode, $"{Temp.ModeName(point.Mode)} {f.Setpoint(point.SetpointC)}")}").LeftJustified().RuleStyle("grey35"));
                 var label = $"{Temp.ModeName(point.Mode)} {f.Setpoint(point.SetpointC)}";
                 if (point.AdjustmentC is { } pointAdjustC && !(ovenAdjustmentC is { } nowAdjustC && SameAdjustment(nowAdjustC, pointAdjustC))
                     && !await SetAdjustmentForAsync(ti))
@@ -713,8 +685,8 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                         var heading = hot && (afterReset || firstPrompt)
                             ? $"THE OVEN IS {(afterReset ? "STILL HOT" : "WARM")} ({f.T(poller.LastCelsius!.Value, 0)}). PRESS W TO LET IT COOL, OR SET IT TO"
                             : firstPrompt ? "SET THE OVEN TO" : "CHANGE THE OVEN TO";
-                        choice = await prompt.AskAsync(heading, Temp.ModeName(point.Mode), point.SetpointC, lastDone, waitOffer, ct,
-                            point.Mode == OvenMode.Convection ? ConversionReminder(ovenProfile, conversionC, point, f) : null);
+                        var (reminder, steps) = point.Mode == OvenMode.Convection ? ConversionReminder(ovenProfile, conversionC, point, f) : (null, null);
+                        choice = await prompt.AskAsync(heading, point.Mode, point.SetpointC, lastDone, waitOffer, ct, reminder, steps);
                     }
                     if (choice != ChangeChoice.Wait) break;
 
@@ -821,9 +793,9 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                 : left == 0 ? $"{notRedone.Count} setpoint{(notRedone.Count == 1 ? "" : "s")} still to measure again"
                 : $"{left} setpoint{(left == 1 ? "" : "s")} still to do, and {notRedone.Count} to measure again";
             var again = notRedone.Count > 0 ? $" --redo {string.Join(",", notRedone)}" : "";
-            AnsiConsole.MarkupLine($"{count}. To carry on later, even after using the oven: [bold]oventracker run --resume \"{Markup.Escape(outDir)}\"{again}[/]");
+            AnsiConsole.MarkupLine($"{count}. To carry on later, even after using the oven: [cyan]oventracker run --resume \"{Markup.Escape(outDir)}\"{again}[/]");
         }
-        AnsiConsole.MarkupLine("[grey]Turn the oven off.[/]");
+        AnsiConsole.MarkupLine("[bold yellow]Turn the oven off.[/]");
         if (failure is not null)
         {
             AnsiConsole.MarkupLine($"[red]Stopped by an error ({Markup.Escape(failure.GetType().Name)}: {Markup.Escape(failure.Message)}). The setpoints before it are saved.[/]");
@@ -850,7 +822,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         File.WriteAllText(Path.Combine(folder, "characterisation.md"), md);
         File.WriteAllText(Path.Combine(folder, "characterisation.json"), System.Text.Json.JsonSerializer.Serialize(ch, Json.Options));
         AnsiConsole.WriteLine();
-        AnsiConsole.Write(new Rule("[orange1]Characterisation[/]").LeftJustified());
+        AnsiConsole.Write(new Rule("[orange1]Characterisation[/]").LeftJustified().RuleStyle("grey35"));
         AnsiConsole.WriteLine(md);
         if (!ch.MeasuredAny)
             AnsiConsole.MarkupLine("[yellow]No gain could be measured: no setpoint was finished at both adjustments.[/]");
@@ -858,7 +830,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             AnsiConsole.MarkupLine($"[grey]{Markup.Escape(notSavedBecause ?? SimulationNotSaved)}[/]");
         else if (oven.IsGeneric)
             AnsiConsole.MarkupLine("[yellow]The gains aren't saved: the generic profile stands for every oven. Describe yours (docs/adding-an-oven.md), " +
-                                   "then save them with [bold]oventracker analyze \"" + Markup.Escape(folder) + "\" --oven <yours> --save-gains[/].[/]");
+                                   "then save them with [cyan]oventracker analyze \"" + Markup.Escape(folder) + "\" --oven <yours> --save-gains[/].[/]");
         else
         {
             oven = OvenProfiles.Find(oven.Key, ovenFolder) ?? oven; // as it's saved now: the run's copy may be older
@@ -881,7 +853,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         if (now.PriorityMode == mode) return null;
         try { OvenProfiles.Save(now with { PriorityMode = mode }, ovenFolder); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"[yellow]Couldn't save --priority for later runs: {Markup.Escape(ex.Message)}[/]"; }
-        return $"[green]Saved[/] for the {Markup.Escape(now.Name)}: the best adjustment {(mode is { } m ? $"puts {Temp.ModeName(m).ToLowerInvariant()} first" : "weighs bake and convection equally")}.";
+        return $"[green]Saved[/] for the {Markup.Escape(now.Name)}: the best adjustment {(mode is { } m ? $"puts {Theme.Mode(m, Temp.ModeName(m).ToLowerInvariant())} first" : "weighs bake and convection equally")}.";
     }
 
     /// <summary>
@@ -975,7 +947,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             var warning = AutoPowerOffAdvice.For(driver.AutoPowerOff, setting, settings.IsAutoPowerOffTurnedOff(key));
             if (warning is null)
             {
-                if (setting.State == AutoPowerOffState.Off) AnsiConsole.MarkupLine("[grey]Auto power-off is off.[/]");
+                if (setting.State == AutoPowerOffState.Off) AnsiConsole.MarkupLine("Auto power-off is [green]off[/].");
                 else if (driver.AutoPowerOff is not null && settings.IsAutoPowerOffTurnedOff(key))
                     AnsiConsole.MarkupLine("[grey]Auto power-off: you said it's turned off on this meter.[/]");
                 return true;
@@ -986,7 +958,7 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
             {
                 body.Add("");
                 body.Add("To turn it off:");
-                body.AddRange(warning.Steps.Select((step, i) => $"  {i + 1}. {Markup.Escape(step)}"));
+                body.AddRange(warning.Steps.Select((step, i) => $"  [orange1]{i + 1}.[/] {Markup.Escape(step)}"));
             }
             if (warning.Source is { } source) body.Add($"[grey]({Markup.Escape(source)})[/]");
             AnsiConsole.Write(new Panel(new Markup(string.Join("\n", body)))
@@ -1045,19 +1017,6 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         return (string.Join("\n", lines), over.Count > 0);
     }
 
-    /// <summary>The "Before you start" line about convection conversion: the oven's own, with how to turn it off, or a general one.</summary>
-    public static string ConvectionNote(OvenProfile oven, UnitFormatter f)
-    {
-        if (oven.ConvectionConversionC is { } conversion)
-        {
-            var off = oven.HowToTurnOffConversion is { Count: > 0 } steps
-                ? $" To turn it off: {string.Join(" ", steps.Select((step, i) => $"{i + 1}. {step}"))}"
-                : "";
-            return $"• The {Markup.Escape(oven.Name)} lowers convection settings by about {Markup.Escape(f.Span(conversion, 0))} by itself. Turn that off for the test, or enter the temperature it actually targets.{Markup.Escape(off)}\n";
-        }
-        return "• If your oven lowers convection temperatures automatically (e.g. by 25 °F), turn that off, or enter the temperature it actually targets.\n";
-    }
-
     /// <summary>
     /// Before a run with convection: is the oven's convection conversion off? Shows how to turn it off, and asks again
     /// when not sure, if the oven's profile says how; otherwise not sure is taken as not known. The conversion in effect:
@@ -1069,12 +1028,10 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
         var what = known
             ? $"The {oven.Name} lowers convection settings by about {f.Span(amountC, 0)} by itself (its convection conversion), and still shows the temperature you entered."
             : $"Many ovens lower convection settings by themselves (often by {f.Span(amountC, 0)}), and still show the temperature you entered.";
-        var steps = oven.HowToTurnOffConversion is { Count: > 0 } h && known
-            ? $"To turn it off on the {oven.Name}: {string.Join(" ", h.Select((x, i) => $"{i + 1}. {x}"))}"
-            : null;
-        AnsiConsole.Write(new Panel(new Markup(
-                Markup.Escape(what) + " For a true measurement of convection it should be [bold]off[/]." +
-                (steps is null ? "" : $"\n{Markup.Escape(steps)}")))
+        var steps = StepList.For(oven, oven.HowToTurnOffConversion, $"To turn it off on the {oven.Name}");
+        var body = new List<IRenderable> { new Markup(Markup.Escape(what)), new Text(""), new Markup("For a true measurement of convection it should be [bold]off[/].") };
+        if (steps is not null) body.AddRange([new Text(""), steps.Render()]);
+        AnsiConsole.Write(new Panel(new Rows(body))
             .Header("[yellow]Convection conversion[/]").Border(BoxBorder.Rounded).BorderColor(Color.Yellow));
         const string Off = "off", On = "on", NotSure = "not sure";
         while (true)
@@ -1105,21 +1062,19 @@ public sealed class RunCommand : AsyncCommand<RunSettings>
                                        "If the report finds convection much colder than bake, it may be the conversion.");
                 return null;
             }
-            AnsiConsole.MarkupLine($"[grey]To check it: {Markup.Escape(steps)}[/]");
+            AnsiConsole.Write((steps with { Title = $"To check it on the {oven.Name}, and turn it off" }).Render());
+            AnsiConsole.WriteLine();
         }
     }
 
-    /// <summary>The line under a convection prompt about the oven's conversion: to turn it off, or that it's allowed for.</summary>
-    public static string? ConversionReminder(OvenProfile oven, double? conversionC, TestPoint point, UnitFormatter f)
+    /// <summary>The line under a convection prompt about the oven's conversion, with the steps to turn it off; or that it's allowed for.</summary>
+    public static (string? Text, StepList? Steps) ConversionReminder(OvenProfile oven, double? conversionC, TestPoint point, UnitFormatter f)
     {
-        if (Report.ConversionFor(oven) is null) return null;
+        if (Report.ConversionFor(oven) is null) return (null, null);
         if (conversionC is > 0)
-            return $"Convection conversion on: the oven aims at {f.Setpoint(point.SetpointC - conversionC.Value)}, and the app allows for it.";
+            return ($"Convection conversion on: the oven aims at {f.Setpoint(point.SetpointC - conversionC.Value)}, and the app allows for it.", null);
         var name = oven.IsGeneric ? "the oven's" : $"the {oven.Name}'s";
-        var steps = oven.HowToTurnOffConversion is { Count: > 0 } h && !oven.IsGeneric
-            ? $" To turn it off: {string.Join(" ", h.Select((x, i) => $"{i + 1}. {x}"))}"
-            : "";
-        return $"Check {name} convection conversion is off.{steps}";
+        return ($"Check {name} convection conversion is off.", StepList.For(oven, oven.HowToTurnOffConversion, "If it isn't"));
     }
 
     /// <summary>The files a run writes and shows at the end, each on a line of its own.</summary>

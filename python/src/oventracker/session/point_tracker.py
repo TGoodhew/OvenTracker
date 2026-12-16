@@ -392,10 +392,11 @@ class PointTracker:
 
         def run_plain() -> None:
             """Without a live display (output to a file or pipe, or no console): a line now and then instead."""
+            from ..ui.theme import mode_text
             from ..ui.widgets import plain_print
 
             console.print(
-                f"[bold]{point.index} of {self._point_count}: {ui.escape(mode_name(point.mode))} {ui.escape(f.setpoint(point.setpoint_c) + aims_at(point, f))}[/]"
+                f"[grey]{point.index} of {self._point_count}:[/] {mode_text(point.mode, f'{mode_name(point.mode)} {f.setpoint(point.setpoint_c)}{aims_at(point, f)}')}"
                 + ("   [grey]keys: P preheated · B battery swap · N N finish · R R restart · S S skip · Q Q quit[/]" if can_read_keys else "")
             )
             last_line = float("-inf")

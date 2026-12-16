@@ -29,6 +29,11 @@ THEME = Theme(
         "grey35": "color(240)",
         "grey30": "color(239)",
         "deepskyblue1": "color(39)",
+        "mediumpurple1": "color(141)",
+        # theme.py: the modes, and something to press.
+        "bake": "bold color(214)",
+        "convection": "bold color(141)",
+        "key": "bold color(14)",
         # Spectre's prompts: choices in blue, the default in green.
         "prompt.choices": "color(12)",
         "prompt.default": "color(2)",

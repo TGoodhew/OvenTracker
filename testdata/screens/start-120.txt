@@ -1,0 +1,38 @@
+
+── This run ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭───┬────────────┬─────────╮
+│ # │ Mode       │ Setting │
+├───┼────────────┼─────────┤
+│ 1 │ Bake       │ 350 °F  │
+│ 2 │ Convection │ 350 °F  │
+╰───┴────────────┴─────────╯
+Order       Bake and convection in turn, so they're compared like for like.
+Adjustment  −18 °F now. The best will put bake first (--priority changes it).
+Measuring   At least 4 thermostat cycles, until the mean is known to ±2.0 °F.
+Time        About an hour for the first from cold, then 20–45 min each.
+
+── Before you start ────────────────────────────────────────────────────────────────────────────────────────────────────
+Probe       Centre of the middle shelf, tip hanging clear of racks and walls.
+Lead        Clip to a rack, then out under the door seal. Meter stays outside.
+Insulation  The probe's must be rated for 350 °F, the highest setpoint.
+Conversion  The GE Profile PHS925ST1SS lowers convection settings by about 25 °F by itself. Turn that off, or give
+            --conversion on.
+
+To turn the conversion off
+1.  Touch BAKE and BROIL HI/LO at the same time until the display shows SF.
+2.  Touch CONVECTION COOK until the display shows CON OFF.
+3.  Touch START.
+
+── While it runs ───────────────────────────────────────────────────────────────────────────────────────────────────────
+Door  Keep it shut while a setpoint is being measured.
+R R   If the door gets opened: restarts the setpoint.
+P     When the oven says it's preheated: the report shows how true that was.
+
+╭─Warm oven────────────────────────────────────────────────────────────────────╮
+│ The oven is at 128 °F. A cold start is below 80 °F.                          │
+│                                                                              │
+│ Let it cool  Press W on the next screen. The app predicts how long it takes. │
+│ Start now    Changes the first setpoint's warm-up figures, not its mean.     │
+│                                                                              │
+│ Room temperature is taken as 70 °F. If it isn't, give it with --ambient.     │
+╰──────────────────────────────────────────────────────────────────────────────╯

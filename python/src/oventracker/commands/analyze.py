@@ -264,7 +264,7 @@ def save_characterisation_rich(
     elif oven.is_generic:
         c.print(
             "[yellow]The gains aren't saved: the generic profile stands for every oven. Describe yours (docs/adding-an-oven.md), "
-            f'then save them with [bold]{APP_NAME} analyze "{ui.escape(folder)}" --oven <yours> --save-gains[/].[/]'
+            f'then save them with [cyan]{APP_NAME} analyze "{ui.escape(folder)}" --oven <yours> --save-gains[/].[/]'
         )
     else:
         import time

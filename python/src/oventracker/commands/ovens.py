@@ -29,6 +29,7 @@ def execute(s: OvensSettings) -> int:
     from rich.text import Text
 
     from ..ui import console as ui
+    from ..ui.theme import mode_text
     from ..ui.widgets import table
 
     c = ui.get()
@@ -41,22 +42,22 @@ def execute(s: OvensSettings) -> int:
         _show(ovens.find(s.show), f)  # type: ignore[arg-type]
         return 0
 
-    t = table(["--oven", "Oven", "Adjustment", "Cycle", "Convection conversion", "Measured gain"], border_style=None)
+    t = table(["--oven", "Oven", "Adjustment", "Cycle", "Convection conversion", "Measured gain"])
     for p in ovens.all_profiles():
         t.add_row(
-            Text(p.key),
-            Text(p.name),
+            Text(p.key, style="cyan"),
+            Text(p.name, style="bold"),
             Text(f"±{f.span(p.adjust_range_c, 0)} in {f.span(p.adjust_step_c, 0)} steps{', shared' if p.shared_adjustment else ', per mode'}"),
             Text(f"{fixed(p.typical_cycle_minutes, 0)} min") if p.typical_cycle_minutes is not None else Text.from_markup("[grey]—[/]"),
             Text(f.D(-p.convection_conversion_c, 0)) if p.convection_conversion_c is not None else Text.from_markup("[grey]—[/]"),
-            Text(", ".join(f"{mode_name(k)} {fixed(v.gain, 2)}" for k, v in p.gains.items()))
+            Text.from_markup(", ".join(f"{mode_text(k)} {fixed(v.gain, 2)}" for k, v in p.gains.items()))
             if p.gains
             else Text.from_markup("[grey]assumed 1:1[/]"),
         )
     c.print(t)
     c.print(
         f"[grey]Your own ovens: a JSON file each in {ui.escape(ovens.folder())} (docs/adding-an-oven.md). "
-        f"{APP_NAME} ovens --show <key> for the details.[/]"
+        f"[cyan]{APP_NAME} ovens --show <key>[/] for the details.[/]"
     )
     for bad in ovens.unreadable():
         c.print(f"[yellow]Couldn't read {ui.escape(bad)} as an oven profile.[/]")
@@ -67,6 +68,7 @@ def _show(p: OvenProfile, f: UnitFormatter) -> None:
     from rich.text import Text
 
     from ..ui import console as ui
+    from ..ui.theme import mode_text
     from ..ui.widgets import Panel, grid
 
     g = grid(no_wrap_first=True)
@@ -76,10 +78,10 @@ def _show(p: OvenProfile, f: UnitFormatter) -> None:
 
     def steps(items: list[str] | None) -> Text:
         if items:
-            return Text("\n".join(f"{i + 1}. {x}" for i, x in enumerate(items)))
+            return Text.from_markup("\n".join(f"[orange1]{i + 1}.[/] {ui.escape(x)}" for i, x in enumerate(items)))
         return Text.from_markup("[grey]—[/]")
 
-    row("--oven", Text(p.key))
+    row("--oven", Text(p.key, style="cyan"))
     row(
         "Adjustment",
         Text(
@@ -107,19 +109,19 @@ def _show(p: OvenProfile, f: UnitFormatter) -> None:
         lines = []
         for k, v in p.gains.items():
             hw = f" ±{fixed(v.half_width, 2)}" if v.half_width is not None else ""
-            lines.append(f"{mode_name(k)}: {fixed(v.gain, 2)}{hw} ({v.measured_on.to_local():%Y-%m-%d})")
-        row("Measured gain", Text("\n".join(lines)))
+            lines.append(f"{mode_text(k, mode_name(k) + ':')} {fixed(v.gain, 2)}{hw} [grey]({v.measured_on.to_local():%Y-%m-%d})[/]")
+        row("Measured gain", Text.from_markup("\n".join(lines)))
     else:
-        row("Measured gain", Text.from_markup(f"[grey]not measured: assumed 1:1 ({APP_NAME} characterise measures it)[/]"))
+        row("Measured gain", Text.from_markup(f"[grey]not measured: assumed 1:1 ([cyan]{APP_NAME} characterise[/] measures it)[/]"))
     if p.shared_adjustment:
         row(
             "Best adjustment",
-            Text(f"puts {mode_name(p.priority_mode).lower()} first")
+            Text.from_markup(f"puts {mode_text(p.priority_mode, mode_name(p.priority_mode).lower())} first")
             if p.priority_mode is not None
-            else Text.from_markup("weighs bake and convection equally [grey](run --priority bake or convection puts one first)[/]"),
+            else Text.from_markup("weighs bake and convection equally [grey]([cyan]run --priority[/] bake or convection puts one first)[/]"),
         )
     if p.notes:
         row("Notes", Text("\n".join(p.notes)))
     if p.source is not None:
         row("Source", Text(p.source))
-    ui.get().print(Panel(g, header=f"[bold]{ui.escape(p.name)}[/]"))
+    ui.get().print(Panel(g, header=f"[bold][orange1]{ui.escape(p.name)}[/][/]", border_style="grey35"))

@@ -194,7 +194,7 @@ class Panel:
 
 
 class Rule:
-    """new Rule(title).LeftJustified(): "── title ──────…" across the width."""
+    """new Rule(title).LeftJustified().RuleStyle("grey35"): "── title ──────…" across the width."""
 
     def __init__(self, title: str):
         self.title = title
@@ -205,9 +205,10 @@ class Rule:
         title.plain = title.plain.replace("\n", " ")
         if width < 6 + title.cell_len:
             title.truncate(max(0, width - 6), overflow="ellipsis")
-        yield Segment("── ")
+        line = console.get_style("grey35")
+        yield Segment("── ", line)
         yield from title.render(console)
-        yield Segment(" " + "─" * max(0, width - 4 - title.cell_len))
+        yield Segment(" " + "─" * max(0, width - 4 - title.cell_len), line)
         yield Segment.line()
 
 

@@ -6,6 +6,13 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- **An easier screen before a run, and colour throughout (#80).** What to know before a run is now three short
+  sections (this run, before you start, while it runs) instead of paragraphs in a box, and the choice a warm oven
+  gives is two lines. An oven's steps are numbered lists wherever they're shown, including the prompts between
+  setpoints. Colours mean the same on every screen: bake is orange and convection purple, keys and options are cyan,
+  and green, yellow and red are good, take care and bad. With `--conversion off` given, the app no longer explains
+  how to turn the conversion off before the run. Has: **both**.
+
 - **Putting bake or convection first (#78).** When one adjustment serves both modes and they need different
   ones, `--priority bake` (or `convection`) gets that mode right, and the report says how far out the other ends up
   and what to set for it. `run` saves the choice in the oven's profile; `--priority both` goes back to weighing the

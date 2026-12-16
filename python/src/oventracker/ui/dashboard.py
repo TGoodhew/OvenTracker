@@ -19,6 +19,7 @@ from ..session.report import aims_at
 from ..units import UnitFormatter, mode_name
 from . import battery_text, braille_plot
 from .console import escape
+from .theme import color_of, mode_text
 from .widgets import Panel, borderless, columns, markup, rows, simple_table
 
 _TABLE_ROWS = 6
@@ -120,6 +121,13 @@ def height_of(r: RenderableType, width: int) -> int:
     return 0 if not s else s.count("\n") + (0 if s.endswith("\n") else 1)
 
 
+def _phase_color(a: SetpointAnalyzer) -> str:
+    """Heating is warm and cooling cool; green once what's read counts towards the result."""
+    if a.phase == PointPhase.Heating:
+        return "deepskyblue1" if a.cooling else "orange1"
+    return "yellow" if a.phase == PointPhase.Settling else "green"
+
+
 def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
     """``compact``: one table instead of two, for a small window."""
     a = m.analyzer
@@ -144,12 +152,12 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
         status = ""
     header = rows(
         markup(
-            f"[bold][orange1]{mode_name(m.point.mode).upper()} {escape(f.setpoint(m.point.setpoint_c) + aims_at(m.point, f))}[/][/]"
-            f"   [grey]setpoint {m.point.index} of {m.point_count}   elapsed {clock(now)}[/]"
+            mode_text(m.point.mode, f"{mode_name(m.point.mode).upper()} {f.setpoint(m.point.setpoint_c)}{aims_at(m.point, f)}")
+            + f"   [grey]setpoint {m.point.index} of {m.point_count}   elapsed {clock(now)}[/]"
         ),
         markup(f"{current}   [bold][red]{escape(m.alert)}[/][/]" if m.alert is not None else f"{current}{status}"),
         markup(
-            f"[cyan]{escape(phase_text(a))}[/]"
+            f"[{_phase_color(a)}]{escape(phase_text(a))}[/]"
             + ("" if a.phase == PointPhase.Complete else f"   time left at this setting: [bold]{escape(remaining(a.estimate_remaining()))}[/]")
         ),
     )
@@ -179,9 +187,9 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
     e = a.current_estimate
     unit_name = "Blocks" if a.kind == UnitKind.Block else "Cycles"
     if e is not None:
-        stats.add_row("Mean so far", markup(f"[bold]{f.T(e.mean_c)}[/]  {offset_markup(e.mean_c - a.setpoint_c, m.tolerance_c, f)}"))
+        stats.add_row(Text("Mean so far", style="grey"), markup(f"[bold]{f.T(e.mean_c)}[/]  {offset_markup(e.mean_c - a.setpoint_c, m.tolerance_c, f)}"))
         stats.add_row(
-            "±95 %",
+            Text("±95 %", style="grey"),
             markup(
                 f"{f.span(e.half_width_c)}  [grey](target {f.span(a.options.precision_c)})[/]"
                 if e.half_width_c is not None
@@ -189,16 +197,16 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
             ),
         )
         swing = sum(u.swing_c for u in a.units) / len(a.units)
-        stats.add_row("Swing", f"{f.span(swing)} peak to peak")
+        stats.add_row(Text("Swing", style="grey"), f"{f.span(swing)} peak to peak")
     else:
-        stats.add_row("Mean so far", markup("[grey]after the first full cycle[/]"))
-    stats.add_row(unit_name, f"{len(a.units)} measured" + (f", {a.discarded_units} dropped (still warming)" if a.discarded_units > 0 else ""))
+        stats.add_row(Text("Mean so far", style="grey"), markup("[grey]after the first full cycle[/]"))
+    stats.add_row(Text(unit_name, style="grey"), f"{len(a.units)} measured" + (f", {a.discarded_units} dropped (still warming)" if a.discarded_units > 0 else ""))
     us = a.expected_unit_seconds()
     if us is not None and a.kind != UnitKind.Block:
-        stats.add_row("Cycle length", f"{fixed(us / 60, 1)} min")
+        stats.add_row(Text("Cycle length", style="grey"), f"{fixed(us / 60, 1)} min")
     reach = a.metrics().time_to_setpoint_minutes
     if reach is not None:
-        stats.add_row("Reached setting", f"after {fixed(reach, 1)} min")
+        stats.add_row(Text("Reached setting", style="grey"), f"after {fixed(reach, 1)} min")
 
     # Meter and link.
     p = m.poller
@@ -217,22 +225,22 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
         else None
     )
     meter = simple_table()
-    meter.add_row("Meter", Text(m.meter_label))
-    meter.add_row("Link", markup(link + drops))
+    meter.add_row(Text("Meter", style="grey"), Text(m.meter_label))
+    meter.add_row(Text("Link", style="grey"), markup(link + drops))
     if battery is not None:
-        meter.add_row("Battery", markup(battery))
-    meter.add_row("Readings", f"{a.series.count:,}")
-    meter.add_row("Detecting", f"turns of {f.span(a.hysteresis)} or more")
+        meter.add_row(Text("Battery", style="grey"), markup(battery))
+    meter.add_row(Text("Readings", style="grey"), f"{a.series.count:,}")
+    meter.add_row(Text("Detecting", style="grey"), f"turns of {f.span(a.hysteresis)} or more")
     if last_error is not None:
-        meter.add_row("Last error", markup(last_error))
+        meter.add_row(Text("Last error", style="grey"), markup(last_error))
 
     bottom: RenderableType
     if compact:
         # The meter, its link (with any drops) and battery in one row, and the last error while there is one:
         # what matters while watching, without the meter table (Dashboard.cs).
-        stats.add_row("Meter", markup(f"{escape(m.meter_label)}, {link}{drops}" + (f", battery {battery}" if battery is not None else "")))
+        stats.add_row(Text("Meter", style="grey"), markup(f"{escape(m.meter_label)}, {link}{drops}" + (f", battery {battery}" if battery is not None else "")))
         if last_error is not None:
-            stats.add_row("Last error", markup(last_error))
+            stats.add_row(Text("Last error", style="grey"), markup(last_error))
         while stats.row_count < _TABLE_ROWS:
             stats.add_row("", "")
         bottom = borderless(stats)  # no blank border lines
@@ -243,12 +251,12 @@ def _render(m: DashboardModel, plot_rows: int, compact: bool) -> RenderableType:
             meter.add_row("", "")
         bottom = columns(stats, meter)
     keys = markup(
-        "[grey]Keys:[/] [bold]P[/] preheated  [bold]N[/] finish  [bold]R[/] restart  [bold]S[/] skip  [bold]Z[/] view  [bold]Q[/] quit"
+        "[grey]Keys:[/] [key]P[/] preheated  [key]N[/] finish  [key]R[/] restart  [key]S[/] skip  [key]Z[/] view  [key]Q[/] quit"
         if compact
-        else "[grey]Keys:[/] [bold]P[/] oven says preheated   [bold]N[/] finish this setpoint now   "
-        "[bold]R[/] restart it (door opened)   [bold]S[/] skip   [bold]Z[/] chart view   [bold]Q[/] quit"
+        else "[grey]Keys:[/] [key]P[/] oven says preheated   [key]N[/] finish this setpoint now   "
+        "[key]R[/] restart it (door opened)   [key]S[/] skip   [key]Z[/] chart view   [key]Q[/] quit"
     )
-    parts: list[RenderableType] = [Panel(header, border=box.ROUNDED, border_style="orange1", expand=True), plot, bottom]
+    parts: list[RenderableType] = [Panel(header, border=box.ROUNDED, border_style=color_of(m.point.mode), expand=True), plot, bottom]
     parts.append(Text(" ") if m.notice is None else markup(f"[yellow]{escape(m.notice)}[/]"))
     parts.append(keys)
     return rows(*parts)

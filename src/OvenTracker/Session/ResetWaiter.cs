@@ -169,7 +169,7 @@ public sealed class ResetWaiter(MeterPoller poller, RunRecorder recorder, UnitFo
             : m.State switch
             {
                 CoolingState.Learning => "[grey]Learning how fast this oven cools (a few minutes)…[/]",
-                CoolingState.Cooling => $"[cyan]Cooling[/] [grey](time constant {Minutes(m.TauSeconds!.Value / 60)})[/]",
+                CoolingState.Cooling => $"[deepskyblue1]Cooling[/] [grey](time constant {Minutes(m.TauSeconds!.Value / 60)})[/]",
                 CoolingState.Heating => "[yellow]Getting hotter: the oven is in use, or hasn't been turned off. Predictions resume once it cools.[/]",
                 CoolingState.DoorOpen => "[yellow]Dropping fast: the door is open. Shut it and the prediction carries on.[/]",
                 _ => "",
@@ -183,7 +183,7 @@ public sealed class ResetWaiter(MeterPoller poller, RunRecorder recorder, UnitFo
             var eta = m.TimeUntil(t.TargetC);
             var when = eta is { } e ? (e == TimeSpan.Zero ? "[green]now[/]" : e.TotalMinutes < 1 ? "under a minute" : $"about {Minutes(e.TotalMinutes)}") : "[grey]—[/]";
             var at = eta is { } e2 && e2 > TimeSpan.Zero ? DateTime.Now.Add(e2).ToString("t", CultureInfo.CurrentCulture) : "";
-            targets.AddRow(Markup.Escape(t.Label), Markup.Escape(f.T(t.TargetC, 0)), when, at);
+            targets.AddRow(Markup.Escape(t.Label), $"[bold]{Markup.Escape(f.T(t.TargetC, 0))}[/]", when, at);
         }
 
         var samples = m.Samples.Select(s => new Sample(s.T, s.C)).ToList();
@@ -199,13 +199,13 @@ public sealed class ResetWaiter(MeterPoller poller, RunRecorder recorder, UnitFo
                                (BatteryText.Markup(poller.BatteryPercent) is { } battery ? $"   [grey]meter battery[/] {battery}" : "")),
                     new Markup($"{current}   {state}"),
                     new Markup(ready
-                        ? autoCarryOn ? "Carrying on with the next setpoint." : $"[bold]The oven is ready for {Markup.Escape(next.Label)}.[/] Press [bold]C[/] to carry on."
-                        : $"Waiting until the oven is below {Markup.Escape(f.T(next.TargetC, 0))} for [bold]{Markup.Escape(next.Label)}[/]. Leave the door shut.")))
+                        ? autoCarryOn ? "Carrying on with the next setpoint." : $"[bold]The oven is ready for {Markup.Escape(next.Label)}.[/] Press [bold cyan]C[/] to carry on."
+                        : $"Waiting until the oven is below [bold]{Markup.Escape(f.T(next.TargetC, 0))}[/] for [bold]{Markup.Escape(next.Label)}[/]. Leave the door shut.")))
                 .Border(BoxBorder.Rounded).BorderColor(Color.Orange1).Expand(),
             targets,
             new Panel(chart).Header("[grey]oven temperature while cooling · the target dotted[/]").Border(BoxBorder.Rounded).BorderColor(Color.Grey35).Expand(),
-            new Markup("[grey]Keys:[/] [bold]C[/] carry on now   [bold]Q[/] stop here (saved; carry on later with [bold]--resume[/])"
-                       + (ambientAssumed ? $"   [grey]room temperature assumed {Markup.Escape(f.T(m.AmbientC, 0))} (--ambient to set it)[/]" : "")),
+            new Markup("[grey]Keys:[/] [bold cyan]C[/] carry on now   [bold cyan]Q[/] stop here (saved; carry on later with [cyan]--resume[/])"
+                       + (ambientAssumed ? $"   [grey]room temperature assumed {Markup.Escape(f.T(m.AmbientC, 0))} ([cyan]--ambient[/] to set it)[/]" : "")),
         };
         if (notice is not null) rows.Add(new Markup($"[yellow]{Markup.Escape(notice)}[/]"));
         if (poller.SilentFor >= SilenceWatch.DefaultThreshold)

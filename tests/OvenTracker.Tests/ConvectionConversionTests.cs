@@ -213,15 +213,15 @@ public class ConvectionConversionTests
         var f = new UnitFormatter(TempUnit.Fahrenheit);
         var ge = OvenProfiles.Find("ge-phs925")!;
         var point = new TestPoint(2, OvenMode.Convection, F400);
-        Assert.Equal("Check the GE Profile PHS925ST1SS's convection conversion is off. To turn it off: 1. Touch BAKE and BROIL HI/LO at the same time " +
-                     "until the display shows SF. 2. Touch CONVECTION COOK until the display shows CON OFF. 3. Touch START.",
-            RunCommand.ConversionReminder(ge, 0, point, f));
-        Assert.Equal("Check the GE Profile PHS925ST1SS's convection conversion is off. To turn it off: 1. Touch BAKE and BROIL HI/LO at the same time " +
-                     "until the display shows SF. 2. Touch CONVECTION COOK until the display shows CON OFF. 3. Touch START.",
-            RunCommand.ConversionReminder(ge, null, point, f));
-        Assert.Equal("Convection conversion on: the oven aims at 375 °F, and the app allows for it.", RunCommand.ConversionReminder(ge, Conversion25F, point, f));
-        Assert.Equal("Check the oven's convection conversion is off.", RunCommand.ConversionReminder(OvenProfiles.Default, 0, point, f));
-        Assert.Null(RunCommand.ConversionReminder(OvenProfiles.Default with { Key = "my-oven", Name = "My oven", ConvectionConversionC = null }, 0, point, f));
+        foreach (var conversionC in new double?[] { 0, null })
+        {
+            var (text, steps) = RunCommand.ConversionReminder(ge, conversionC, point, f);
+            Assert.Equal("Check the GE Profile PHS925ST1SS's convection conversion is off.", text);
+            Assert.Equal(ge.HowToTurnOffConversion, steps!.Steps);
+        }
+        Assert.Equal(("Convection conversion on: the oven aims at 375 °F, and the app allows for it.", null), RunCommand.ConversionReminder(ge, Conversion25F, point, f));
+        Assert.Equal(("Check the oven's convection conversion is off.", null), RunCommand.ConversionReminder(OvenProfiles.Default, 0, point, f));
+        Assert.Equal((null, null), RunCommand.ConversionReminder(OvenProfiles.Default with { Key = "my-oven", Name = "My oven", ConvectionConversionC = null }, 0, point, f));
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public class ConvectionConversionQuestionTests
     {
         var (answer, output) = Ask(Ge, ConsoleKey.DownArrow, ConsoleKey.DownArrow, ConsoleKey.Enter, ConsoleKey.Enter);
         Assert.Equal(0, answer);
-        Assert.Contains("To check it: To turn it off on the GE Profile PHS925ST1SS:", output);
+        Assert.Contains("To check it on the GE Profile PHS925ST1SS, and turn it off", output);
     }
 
     [Fact]

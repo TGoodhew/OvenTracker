@@ -29,12 +29,14 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
     /// <param name="done">What was just finished, e.g. "Bake 350 °F is done: +7.9 °F, Accurate."</param>
     /// <param name="waitOffer">If the oven should cool first, what W offers.</param>
     /// <param name="reminder">A line to show under the setting, e.g. to check the oven's convection conversion is off.</param>
-    public async Task<ChangeChoice> AskAsync(string heading, string modeName, double setpointC, string? done, string? waitOffer, CancellationToken ct,
-        string? reminder = null)
+    /// <param name="steps">The oven's steps for it, shown under that.</param>
+    public async Task<ChangeChoice> AskAsync(string heading, OvenMode mode, double setpointC, string? done, string? waitOffer, CancellationToken ct,
+        string? reminder = null, StepList? steps = null)
     {
-        var keys = "[bold]Enter[/] it's set and started: track it   [bold]S[/] skip this setpoint   [bold]F[/] finish the session" +
-                   (waitOffer is null ? "" : $"   [bold]W[/] {Markup.Escape(waitOffer)}");
+        var keys = "[bold cyan]Enter[/] it's set and started: track it   [bold cyan]S[/] skip this setpoint   [bold cyan]F[/] finish the session" +
+                   (waitOffer is null ? "" : $"   [bold cyan]W[/] {Markup.Escape(waitOffer)}");
         var temp = $"{Math.Round(f.ToDisplay(setpointC)).ToString("0", Inv)} {f.Symbol}";
+        var modeName = Temp.ModeName(mode);
         // The mode and the temperature on lines of their own, so neither wraps in a narrow window.
         var result = await WaitForKeyAsync($"{heading} {modeName.ToUpperInvariant()} {temp}", heading, [modeName.ToUpperInvariant(), temp], done, keys,
             key => key switch
@@ -44,46 +46,48 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
                 'F' or 'Q' => ChangeChoice.Finish,
                 'W' when waitOffer is not null => ChangeChoice.Wait,
                 _ => (ChangeChoice?)null,
-            }, ct, reminder);
+            }, ct, reminder, steps, mode);
         return result ?? ChangeChoice.Finish;
     }
 
     /// <summary>
-    /// Characterise: asks for the oven's adjustment to be changed, with the steps in <paramref name="done"/>,
+    /// Characterise: asks for the oven's adjustment to be changed, with the oven's steps if known,
     /// reminding until Enter (true) or F (false, to carry on later).
     /// </summary>
-    public async Task<bool> AskToSetAdjustmentAsync(string done, string toText, CancellationToken ct) =>
+    public async Task<bool> AskToSetAdjustmentAsync(string done, string toText, StepList? steps, CancellationToken ct) =>
         await WaitForKeyAsync($"SET THE ADJUSTMENT TO {toText}", "SET THE OVEN'S THERMOSTAT ADJUSTMENT TO", [toText], done,
-            "[bold]Enter[/] it's set   [bold]F[/] stop here (carry on later with --resume)",
-            key => key switch { '\r' or '\n' or ' ' => true, 'F' or 'Q' => false, _ => (bool?)null }, ct) ?? false;
+            "[bold cyan]Enter[/] it's set   [bold cyan]F[/] stop here (carry on later with --resume)",
+            key => key switch { '\r' or '\n' or ' ' => true, 'F' or 'Q' => false, _ => (bool?)null }, ct, steps: steps) ?? false;
 
     /// <summary>At the end of a session: asks for the oven to be turned off, reminding until Enter.</summary>
     public async Task AskTurnOffAsync(string? done, CancellationToken ct) =>
-        await WaitForKeyAsync("TURN THE OVEN OFF", "TURN THE OVEN", ["OFF"], done, "[bold]Enter[/] it's off",
+        await WaitForKeyAsync("TURN THE OVEN OFF", "TURN THE OVEN", ["OFF"], done, "[bold cyan]Enter[/] it's off",
             key => key is '\r' or '\n' or ' ' ? true : (bool?)null, ct);
 
     async Task<T?> WaitForKeyAsync<T>(string note, string heading, IReadOnlyList<string> big, string? done, string keys, Func<char, T?> choose, CancellationToken ct,
-        string? reminder = null) where T : struct
+        string? reminder = null, StepList? steps = null, OvenMode? mode = null) where T : struct
     {
         var started = DateTimeOffset.UtcNow;
         var reminded = 0;
         T? choice = null;
+        var color = mode is { } m ? Theme.BorderOf(m) : Color.Orange1; // the mode's, so a change of mode is plain to see
         recorder.Note(recorder.Now, $"prompt:{note}");
 
         IRenderable Render()
         {
             var waited = DateTimeOffset.UtcNow - started;
             var rows = new List<IRenderable>();
-            if (done is not null) rows.Add(new Markup($"[green]{Markup.Escape(done)}[/]"));
+            if (done is not null) rows.Add(new Markup(Theme.Verdicts(done)));
             rows.Add(new Markup($"[bold]{Markup.Escape(heading)}[/]"));
-            foreach (var line in big) rows.Add(new FigletText(ForFiglet(line)).Color(Color.Orange1));
+            foreach (var line in big) rows.Add(new FigletText(ForFiglet(line)).Color(color));
             if (reminder is not null) rows.Add(new Markup($"[bold yellow]{Markup.Escape(reminder)}[/]"));
+            if (steps is not null) rows.Add(steps.Render());
             rows.Add(new Markup((poller.LastCelsius is { } c ? $"The oven is at [bold]{Markup.Escape(f.T(c, 0))}[/] now.   " : "") +
                                 (BatteryText.Markup(poller.BatteryPercent) is { } battery ? $"Meter battery {battery}.   " : "") +
                                 $"[grey]Waiting {Markup.Escape(Waited(waited))}" +
                                 (remindEvery > TimeSpan.Zero ? $"; a reminder beeps every {Markup.Escape(Waited(remindEvery))}.[/]" : ".[/]")));
             rows.Add(new Markup(keys));
-            return new Panel(new Rows(rows)).Border(BoxBorder.Double).BorderColor(Color.Orange1).Expand();
+            return new Panel(new Rows(rows)).Border(BoxBorder.Double).BorderColor(color).Expand();
         }
 
         if (!ConsoleCaps.Live)
@@ -92,6 +96,7 @@ public sealed class ChangePrompt(MeterPoller poller, RunRecorder recorder, UnitF
             if (done is not null) AnsiConsole.WriteLine(done);
             AnsiConsole.MarkupLine($"[bold]>>> {Markup.Escape(heading)} {Markup.Escape(string.Join(" ", big))}[/]");
             if (reminder is not null) AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(reminder)}[/]");
+            if (steps is not null) AnsiConsole.Write(steps.Render());
             AnsiConsole.MarkupLine(keys);
             while (!ct.IsCancellationRequested && choice is null)
             {

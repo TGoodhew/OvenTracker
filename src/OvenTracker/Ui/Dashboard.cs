@@ -54,6 +54,14 @@ public static class Dashboard
         _ => "Complete",
     };
 
+    /// <summary>Heating is warm and cooling cool; green once what's read counts towards the result.</summary>
+    static string PhaseColor(SetpointAnalyzer a) => a.Phase switch
+    {
+        PointPhase.Heating => a.Cooling ? "deepskyblue1" : "orange1",
+        PointPhase.Settling => "yellow",
+        _ => "green",
+    };
+
     /// <summary>The smallest and largest the chart can be, in rows of text.</summary>
     const int MinPlotRows = 3, MaxPlotRows = 24;
 
@@ -113,10 +121,10 @@ public static class Dashboard
             _ => "",
         };
         var header = new Rows(
-            new Markup($"[bold orange1]{Temp.ModeName(m.Point.Mode).ToUpperInvariant()} {Markup.Escape(f.Setpoint(m.Point.SetpointC))}{Markup.Escape(Session.Report.AimsAt(m.Point, f))}[/]" +
+            new Markup(Theme.Mode(m.Point.Mode, $"{Temp.ModeName(m.Point.Mode).ToUpperInvariant()} {f.Setpoint(m.Point.SetpointC)}{Session.Report.AimsAt(m.Point, f)}") +
                        $"   [grey]setpoint {m.Point.Index} of {m.PointCount}   elapsed {Clock(now)}[/]"),
             new Markup(m.Alert is { } alert ? $"{current}   [bold red]{Markup.Escape(alert)}[/]" : $"{current}{status}"),
-            new Markup($"[cyan]{Markup.Escape(PhaseText(a))}[/]" + (a.Phase == PointPhase.Complete ? "" : $"   time left at this setting: [bold]{Markup.Escape(Remaining(a.EstimateRemaining()))}[/]")));
+            new Markup($"[{PhaseColor(a)}]{Markup.Escape(PhaseText(a))}[/]" + (a.Phase == PointPhase.Complete ? "" : $"   time left at this setting: [bold]{Markup.Escape(Remaining(a.EstimateRemaining()))}[/]")));
 
         // Chart (its height from Render(m), which sizes the frame to the window).
         var plotWidth = Math.Max(40, m.Width - 4);
@@ -139,22 +147,22 @@ public static class Dashboard
         var unitName = a.Kind == UnitKind.Block ? "Blocks" : "Cycles";
         if (e is not null)
         {
-            stats.AddRow("Mean so far", $"[bold]{f.T(e.MeanC)}[/]  {OffsetMarkup(e.MeanC - a.SetpointC, m.ToleranceC, f)}");
-            stats.AddRow("±95 %", e.HalfWidthC is { } hw
+            stats.AddRow("[grey]Mean so far[/]", $"[bold]{f.T(e.MeanC)}[/]  {OffsetMarkup(e.MeanC - a.SetpointC, m.ToleranceC, f)}");
+            stats.AddRow("[grey]±95 %[/]", e.HalfWidthC is { } hw
                 ? $"{f.Span(hw)}  [grey](target {f.Span(a.Options.PrecisionC)})[/]"
                 : "[grey]needs two cycles[/]");
             var swing = a.Units.Average(u => u.SwingC);
-            stats.AddRow("Swing", $"{f.Span(swing)} peak to peak");
+            stats.AddRow("[grey]Swing[/]", $"{f.Span(swing)} peak to peak");
         }
         else
         {
-            stats.AddRow("Mean so far", "[grey]after the first full cycle[/]");
+            stats.AddRow("[grey]Mean so far[/]", "[grey]after the first full cycle[/]");
         }
-        stats.AddRow(unitName, $"{a.Units.Count} measured" + (a.DiscardedUnits > 0 ? $", {a.DiscardedUnits} dropped (still warming)" : ""));
+        stats.AddRow($"[grey]{unitName}[/]", $"{a.Units.Count} measured" + (a.DiscardedUnits > 0 ? $", {a.DiscardedUnits} dropped (still warming)" : ""));
         if (a.ExpectedUnitSeconds() is { } us && a.Kind != UnitKind.Block)
-            stats.AddRow("Cycle length", $"{(us / 60).ToString("F1", Inv)} min");
+            stats.AddRow("[grey]Cycle length[/]", $"{(us / 60).ToString("F1", Inv)} min");
         if (a.Metrics() is { TimeToSetpointMinutes: { } reach })
-            stats.AddRow("Reached setting", $"after {reach.ToString("F1", Inv)} min");
+            stats.AddRow("[grey]Reached setting[/]", $"after {reach.ToString("F1", Inv)} min");
 
         // Meter and link.
         var p = m.Poller;
@@ -170,20 +178,20 @@ public static class Dashboard
         var lastError = p.LastError is { } err && p.LastErrorAt is { } at && DateTimeOffset.UtcNow - at < TimeSpan.FromMinutes(2)
             ? $"[yellow]{Markup.Escape(err)}[/]" : null;
         var meter = new Table().Border(TableBorder.Simple).BorderColor(Color.Grey35).HideHeaders().AddColumn("").AddColumn("");
-        meter.AddRow("Meter", Markup.Escape(m.MeterLabel));
-        meter.AddRow("Link", link + drops);
-        if (battery is not null) meter.AddRow("Battery", battery);
-        meter.AddRow("Readings", $"{a.Series.Count.ToString("N0", Inv)}");
-        meter.AddRow("Detecting", $"turns of {f.Span(a.Hysteresis)} or more");
-        if (lastError is not null) meter.AddRow("Last error", lastError);
+        meter.AddRow("[grey]Meter[/]", Markup.Escape(m.MeterLabel));
+        meter.AddRow("[grey]Link[/]", link + drops);
+        if (battery is not null) meter.AddRow("[grey]Battery[/]", battery);
+        meter.AddRow("[grey]Readings[/]", $"{a.Series.Count.ToString("N0", Inv)}");
+        meter.AddRow("[grey]Detecting[/]", $"turns of {f.Span(a.Hysteresis)} or more");
+        if (lastError is not null) meter.AddRow("[grey]Last error[/]", lastError);
 
         IRenderable bottom;
         if (compact)
         {
             // The meter, its link (with any drops) and battery in one row, and the last error while there is one:
             // what matters while watching, without the meter table.
-            stats.AddRow("Meter", $"{Markup.Escape(m.MeterLabel)}, {link}{drops}" + (battery is not null ? $", battery {battery}" : ""));
-            if (lastError is not null) stats.AddRow("Last error", lastError);
+            stats.AddRow("[grey]Meter[/]", $"{Markup.Escape(m.MeterLabel)}, {link}{drops}" + (battery is not null ? $", battery {battery}" : ""));
+            if (lastError is not null) stats.AddRow("[grey]Last error[/]", lastError);
             while (stats.Rows.Count < TableRows) stats.AddRow("", "");
             bottom = stats.Border(TableBorder.None); // no blank border lines
         }
@@ -194,10 +202,10 @@ public static class Dashboard
             bottom = new Columns(stats, meter) { Expand = true };
         }
         var keys = new Markup(compact
-            ? "[grey]Keys:[/] [bold]P[/] preheated  [bold]N[/] finish  [bold]R[/] restart  [bold]S[/] skip  [bold]Z[/] view  [bold]Q[/] quit"
-            : "[grey]Keys:[/] [bold]P[/] oven says preheated   [bold]N[/] finish this setpoint now   " +
-              "[bold]R[/] restart it (door opened)   [bold]S[/] skip   [bold]Z[/] chart view   [bold]Q[/] quit");
-        var parts = new List<IRenderable> { new Panel(header).Border(BoxBorder.Rounded).BorderColor(Color.Orange1).Expand(), plot, bottom };
+            ? "[grey]Keys:[/] [bold cyan]P[/] preheated  [bold cyan]N[/] finish  [bold cyan]R[/] restart  [bold cyan]S[/] skip  [bold cyan]Z[/] view  [bold cyan]Q[/] quit"
+            : "[grey]Keys:[/] [bold cyan]P[/] oven says preheated   [bold cyan]N[/] finish this setpoint now   " +
+              "[bold cyan]R[/] restart it (door opened)   [bold cyan]S[/] skip   [bold cyan]Z[/] chart view   [bold cyan]Q[/] quit");
+        var parts = new List<IRenderable> { new Panel(header).Border(BoxBorder.Rounded).BorderColor(Theme.BorderOf(m.Point.Mode)).Expand(), plot, bottom };
         parts.Add(m.Notice is null ? new Text(" ") : new Markup($"[yellow]{Markup.Escape(m.Notice)}[/]"));
         parts.Add(keys);
         return new Rows(parts);

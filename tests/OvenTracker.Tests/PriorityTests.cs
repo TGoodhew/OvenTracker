@@ -85,7 +85,7 @@ public sealed class PriorityTests : IDisposable
     {
         OvenProfiles.Save(Ge, ovens);
         var older = Ge with { Gains = null }; // a resumed run's copy
-        Assert.Contains("puts bake first", RunCommand.SavePriority(older, OvenMode.Bake, ovens));
+        Assert.Contains("puts [bold orange1]bake[/] first", RunCommand.SavePriority(older, OvenMode.Bake, ovens));
         var now = OvenProfiles.Find("ge-phs925", ovens)!;
         Assert.Equal(OvenMode.Bake, now.PriorityMode);
         Assert.Equal(1.05, now.Gains![OvenMode.Bake].Gain);

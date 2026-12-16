@@ -20,7 +20,7 @@ thermostat swings, and how bake and convection differ.
 
 ![The live display while a setpoint is measured: the oven temperature cycling around the setting, the mean so far and its uncertainty, and the cycles counted](docs/images/dashboard.png)
 
-*The live display at bake 350 °F, four cycles in. (These screenshots are from the built-in simulator, `--simulate`.)*
+*The live display at bake 350 °F, on its third cycle. (These screenshots are from the built-in simulator, `--simulate`.)*
 
 ## The best path to great results
 
@@ -135,6 +135,7 @@ OvenTracker.exe meters --probe        # which meters can it see, and which answe
 OvenTracker.exe run --meter u1253b --resource COM5   # a particular meter, without searching
 OvenTracker.exe analyze "$HOME\Documents\OvenTracker\2026-11-20 1400" --tolerance 10
 OvenTracker.exe analyze "<earlier run>" "<later run>" --favour 350   # runs together; right at 350 °F
+OvenTracker.exe run --oven ge-phs925 --adjustment -18 --conversion off --priority bake   # get bake right; remembered for the oven
 OvenTracker.exe run --simulate --speed 120   # try it all without the meter or the oven
 ```
 
@@ -156,11 +157,29 @@ it. For example, the setting was raised from 350 to 400 °F, but the oven is sti
 you hadn't, change it and press **R R** to restart that setpoint. A change of mode at the same temperature
 can't be seen this way, so check the mode on the prompt.
 
-![The start of a run: what to do before starting, and the plan of setpoints with the modes alternating](docs/images/start.png)
+![The start of a run: the plan of setpoints with the modes alternating, what to do before starting, the keys to use while it runs, and what to do about an oven that is still warm](docs/images/start.png)
 
 By default the modes alternate at each setpoint (bake 350, convection 350, bake 400, ...). The oven
 then only ever heats up between setpoints, and bake and convection are compared under the same
 conditions. `--grouped` does all of bake first.
+
+**Convection conversion.** Many ovens quietly lower a convection setting, often by 25 °F (GE calls it *Auto Recipe
+Conversion*), so convection looks that much too cold. Before a run with convection the app asks whether it's off,
+and shows your oven's steps for turning it off if its profile has them. `--conversion off` or `--conversion on`
+answers in advance; with it on, convection is measured against what the oven really aims at. For a run already
+made, `analyze --conversion-was-on 2,4` or `--conversion-was-off 2,4` (setpoint numbers, or `all`) corrects it.
+
+**What the colours mean.** They mean the same on every screen, and only repeat what the words say:
+
+| Colour | Means |
+| --- | --- |
+| Orange | Bake, and the headings |
+| Purple | Convection: the prompt to change the oven turns purple when the mode does |
+| Cyan | Something to press or type |
+| Green, yellow, red | Good, take care, bad |
+| Grey | Background detail |
+
+Set the `NO_COLOR` environment variable to turn them off.
 
 Keys while tracking: **P** preheat signal · **B** battery swap · **N N** finish this setpoint now · **R R**
 restart it (if the door was opened) · **S S** skip · **Z** chart view · **Q Q** quit and write the report.
@@ -274,9 +293,10 @@ never counts as a cycle.
 
 ## Output
 
-At the end, the app shows the results for every setpoint and what it found:
+At the end, the app shows how accurate each setpoint was, what that means, the adjustment to set, and what it will
+do at each setpoint:
 
-![The results at the end of a run: the accuracy of each setpoint, how the oven got there, bake against convection, and the findings](docs/images/results.png)
+![The results at the end of a run: the accuracy of each setpoint, how the oven behaved, bake against convection, what it means, the best adjustment with what it does at each setpoint, and the steps to set it](docs/images/results.png)
 
 Each run saves to `Documents\OvenTracker\<date time>\` (on Linux, `~/Documents/OvenTracker/<date time>/`),
 or to `--out`:
@@ -300,9 +320,15 @@ The **best adjustment** is the oven thermostat setting that fits all the setpoin
 oven's own steps (1 °F, up to ±35 °F, by default). Tell the app the oven's current adjustment (`run` asks,
 or `--adjustment`), and the report says what to set it to. When the error changes with temperature, no
 single setting fixes it all, so the report also shows what's left at each setpoint and what to set to make
-up for it. `--objective minimax` keeps the worst setpoint as close as it can, and `--favour 350` makes the
-oven right at 350 °F. If bake and convection share the adjustment and need different ones, `--priority bake`
-(or `convection`) gets that mode right and says what to set for the other; `run` remembers it for the oven.
+up for it. These options, on `run` or `analyze`, change what "best" means:
+
+| Option | The adjustment it gives |
+| --- | --- |
+| (none) | The smallest overall error, bake and convection counting equally. |
+| `--priority bake` or `convection` | Gets that mode right, and says what to set for the other. For an oven with one adjustment for both. `run` saves the choice in the oven's profile, so give it once; `--priority both` undoes it. On `analyze` it's for that analysis only. |
+| `--favour 350` | Right at 350 °F, whatever happens elsewhere. |
+| `--objective minimax` | Keeps the worst setpoint as close as it can. |
+| `--separate-adjustments` | One for each mode, for an oven that has two. |
 
 How far the adjustment really moves the oven differs from oven to oven, and the app assumes 1:1 until it's
 measured. `characterise` measures it, for any oven, in one (resumable) session:
