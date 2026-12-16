@@ -379,6 +379,56 @@ def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: 
         c.print(f"[grey]To check it: {ui.escape(steps)}[/]")
 
 
+def offer_gain_update(
+    info: SessionInfo,
+    results: list[PointResult],
+    out_dir: str,
+    runs: str,
+    oven_folder: str | None = None,
+    token: CancellationToken | None = None,
+) -> SessionInfo | None:
+    """When this run, with the earlier ones of the same oven, measures its gains and they differ from the ones saved in
+    its profile: shows both, asks whether to update the profile, and does. The session with the new gains, for the
+    report; None when nothing changed. ``oven_folder``: where oven profiles are saved (the usual folder when None)."""
+    from ..analysis import gain_update
+    from ..ui import console as ui
+    from ..ui import console_report, prompts
+
+    if info.oven is None or info.oven.is_generic:
+        return None
+    c = ui.get()
+    oven = ovens.find(info.oven.key, oven_folder) or info.oven  # as it's saved now
+    report = Report(info, results)
+    review = gain_update.review(
+        gain_update.usable(info, results), gain_update.earlier_runs(runs, out_dir, info), report.adjust_options, oven.gains
+    )
+    if review is None or not review.changes:
+        return None
+    console_report.gains(report, review, oven)
+    try:
+        # A suspect gain is only saved by someone who says so.
+        yes = prompts.confirm(f"Update the gain saved for the {ui.escape(oven.name)}?", not review.suspect, token)
+    except prompts.PromptCancelled:
+        yes = False
+    if not yes:
+        c.print("[grey]The saved gain is left as it was. The app asks again after the next run.[/]")
+        c.print()
+        return None
+    gains = dict(oven.gains or {})
+    for m in review.modes:
+        gains[m.mode] = ovens.MeasuredGain(m.gain, m.half_width, _now_offset())
+    oven = replace(oven, gains=gains)
+    try:
+        ovens.save(oven, oven_folder)
+    except OSError as ex:
+        c.print(f"[red]Couldn't save the gain: {ui.escape(str(ex))}[/]")
+        c.print()
+        return None
+    c.print("[green]Saved.[/] The report below uses it, and so do later runs.")
+    c.print()
+    return replace(info, oven=oven, adjust=replace(report.adjust_options, known_gains={k: g.gain for k, g in gains.items()}))
+
+
 def conversion_reminder(oven: OvenProfile, conversion_c: float | None, point: TestPoint, f: UnitFormatter) -> str | None:
     """The line under a convection prompt about the oven's conversion: to turn it off, or that it's allowed for."""
     if conversion_for(oven) is None:
@@ -1248,6 +1298,20 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     finally:
         recorder.close()
     c.print()
+    # Before the report, since its best adjustment depends on the gains. Characterise saves its own.
+    if (
+        interactive
+        and not s.yes
+        and failure is None
+        and not token.is_cancellation_requested
+        and not driver.is_simulation
+        and info.characterise is None
+    ):
+        updated = offer_gain_update(info, results, out_dir, runs_folder(), None, token)
+        if updated is not None:
+            info = st["info"] = updated
+            recorder.update_session(info)
+            report = save_results()
     if results:
         console_report.full(report)
     c.print()

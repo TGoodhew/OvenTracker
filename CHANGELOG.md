@@ -6,6 +6,20 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+- **Updating the oven's gains (#75).** At the end of a run, the app compares it with the earlier runs of the same
+  oven, made with the same meter and probe at other thermostat adjustments. If together they measure a different
+  gain from the one saved in the oven's profile, it shows both and asks whether to update the profile. The run's
+  report then uses the new gain. It warns when the setpoints disagree about the gain, which means one of the
+  measurements may be bad. Has: **both**.
+
+- **A results screen that's easier to read (#76).** The end of a run and `analyze` show the results in sections:
+  the setpoints grouped by mode, what they mean, then the adjustment to set in a panel, what it does at each
+  setpoint, and the oven's steps as a numbered list. What repeated the tables is gone from the screen; report.md
+  keeps the full text. Has: **both**.
+
+- **Fixed:** with a gain saved in the oven's profile, the report said both that the gain hadn't been measured and
+  that it was using the measured one. It now says only the second. Has: **both**.
+
 - **Fixed:** the link at the end of a run, to the run's folder, didn't open in Windows Terminal ("This link is
   invalid"): it was the bare path, which also has a space in it. The end of a run now lists report.md,
   results.json and readings.csv, each with its full path on a line of its own and as a file:// link. Has:

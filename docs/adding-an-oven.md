@@ -83,7 +83,7 @@ The example's values are an illustration, not checked against that oven. Use you
 | `convectionConversionC` | optional | How much the oven lowers a convection setting by itself (25 °F = 13.889 °C). |
 | `howToTurnOffConversion` | optional | Steps to turn that off. |
 | `typicalCycleMinutes` | optional | How often the thermostat cycles. A run's report gives it, as *Cycle* in the setpoint table. |
-| `gains` | written by `characterise` | Measured gains per mode, with uncertainty and date. Leave it out. |
+| `gains` | written by `characterise`, `analyze --save-gains`, or `run` when you say yes | Measured gains per mode, with uncertainty and date. Leave it out. |
 | `notes` | optional | Anything else worth knowing, e.g. what the adjustment doesn't affect. |
 | `source` | optional, but please give it | Where the facts come from: manual and pages, or what you measured. |
 

@@ -100,30 +100,39 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
             $"{Minutes(c.Bake.TimeToSetpointMinutes)} / {Minutes(c.Convection.TimeToSetpointMinutes)}",
         });
 
-    /// <summary>Plain-language findings for each mode.</summary>
-    public IEnumerable<string> Findings()
+    /// <summary>What was found about a mode, in sentences: its average error, how that changes with temperature, and its swing.</summary>
+    /// <param name="Within">Its average error is within the tolerance.</param>
+    /// <param name="Average">Without the mode's name in front: "runs 17.9 °F cold on average …".</param>
+    public sealed record ModeFinding(OvenMode Mode, bool Within, string Average, string? Shape, string? Swing);
+
+    public IEnumerable<ModeFinding> ModeFindings()
     {
         foreach (var s in SessionSummary.ByMode(results))
         {
-            var mode = Temp.ModeName(s.Mode);
             var dir = s.MeanOffsetC >= 0 ? "hot" : "cold";
-            var sb = new StringBuilder();
-            sb.Append($"{mode}: runs {f.Span(s.MeanOffsetC)} {dir} on average over {s.Points} setpoint{(s.Points == 1 ? "" : "s")} (worst {f.Span(s.MaxAbsOffsetC)}).");
-            if (s.GainPerDegree is { } g && s.Points >= 2)
+            var average = $"runs {f.Span(s.MeanOffsetC)} {dir} on average over {s.Points} setpoint{(s.Points == 1 ? "" : "s")} (worst {f.Span(s.MaxAbsOffsetC)}).";
+            string? shape = null, swing = null;
+            if (s.GainPerDegree is not null && s.Points >= 2)
             {
                 var spread = results.Where(r => r.Point.Mode == s.Mode && r.Metrics.OffsetC is not null).ToList();
                 var lo = spread.MinBy(r => r.Point.SetpointC)!;
                 var hi = spread.MaxBy(r => r.Point.SetpointC)!;
                 var change = hi.Metrics.OffsetC!.Value - lo.Metrics.OffsetC!.Value;
-                if (Math.Abs(change) >= Math.Max(info.Options.PrecisionC * 2, 1.0))
-                    sb.Append($" The error {(change > 0 ? "grows" : "shrinks")} with temperature: {f.D(lo.Metrics.OffsetC!.Value)} at {f.Setpoint(lo.Point.SetpointC)}, {f.D(hi.Metrics.OffsetC!.Value)} at {f.Setpoint(hi.Point.SetpointC)}, so a single adjustment can't correct all of it.");
-                else
-                    sb.Append(" The error is about the same at every setpoint, so the oven's thermostat adjustment can correct it.");
+                shape = Math.Abs(change) >= Math.Max(info.Options.PrecisionC * 2, 1.0)
+                    ? $"The error {(change > 0 ? "grows" : "shrinks")} with temperature: {f.D(lo.Metrics.OffsetC!.Value)} at {f.Setpoint(lo.Point.SetpointC)}, {f.D(hi.Metrics.OffsetC!.Value)} at {f.Setpoint(hi.Point.SetpointC)}, so a single adjustment can't correct all of it."
+                    : "The error is about the same at every setpoint, so the oven's thermostat adjustment can correct it.";
             }
             if (s.MeanSwingC is { } sw)
-                sb.Append($" The thermostat swings {f.Span(sw)} peak to peak" + (s.MeanCycleMinutes is { } cm ? $", one cycle every {cm.ToString("F1", Inv)} min." : "."));
-            yield return sb.ToString();
+                swing = $"The thermostat swings {f.Span(sw)} peak to peak" + (s.MeanCycleMinutes is { } cm ? $", one cycle every {cm.ToString("F1", Inv)} min." : ".");
+            yield return new ModeFinding(s.Mode, Math.Abs(s.MeanOffsetC) <= info.ToleranceC, average, shape, swing);
         }
+    }
+
+    /// <summary>Plain-language findings for each mode.</summary>
+    public IEnumerable<string> Findings()
+    {
+        foreach (var m in ModeFindings())
+            yield return $"{Temp.ModeName(m.Mode)}: {string.Join(" ", new[] { m.Average, m.Shape, m.Swing }.OfType<string>())}";
 
         foreach (var a in Advice())
             yield return AdviceHeadline(a) + " Details are under Best adjustment.";
@@ -183,14 +192,40 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
     /// <summary>An adjustment setting as the oven shows it: whole degrees, signed, and plain 0.</summary>
     public string Adjustment(double c) => Math.Abs(f.DeltaToDisplay(c)) < 0.5 ? $"0 {f.Symbol}" : f.D(c, 0);
 
-    string Scope(AdjustmentAdvice a) =>
+    /// <summary>What a recommendation is for: a mode, or both.</summary>
+    public static string Scope(AdjustmentAdvice a) =>
         a.Mode is { } m ? Temp.ModeName(m) : "Bake and convection (one adjustment for both)";
+
+    /// <summary>Whether a recommendation is to change the setting, rather than leave it.</summary>
+    public bool ChangesAnything(AdjustmentAdvice a) => Math.Abs(f.DeltaToDisplay(a.ChangeC)) >= 0.5;
+
+    public const string SetItTo = "Set it to", ChangeItBy = "Change it by";
+
+    /// <summary>The recommendation at a glance: what to set the adjustment to, and what it is now.</summary>
+    public IEnumerable<(string Label, string Value)> AdviceSummary(AdjustmentAdvice a)
+    {
+        if (!ChangesAnything(a))
+            yield return ("Leave it", (a.CurrentC is { } c ? $"at {Adjustment(c)}; " : "as it is; ") + "no step would make the oven more accurate");
+        else if (a.NewSettingC is { } set)
+        {
+            yield return (SetItTo, Adjustment(set));
+            yield return ("It's now", Adjustment(a.CurrentC!.Value));
+        }
+        else
+        {
+            yield return (ChangeItBy, f.D(a.ChangeC, 0));
+            yield return ("It's now", "not recorded");
+        }
+    }
+
+    /// <summary>The steps to change the oven's adjustment, when its profile has them.</summary>
+    public IReadOnlyList<string>? HowToAdjust() => info.Oven is { IsGeneric: false, HowToChange: { Count: > 0 } change } ? change : null;
 
     /// <summary>The recommendation in a sentence.</summary>
     public string AdviceHeadline(AdjustmentAdvice a)
     {
         var scope = Scope(a);
-        if (Math.Abs(f.DeltaToDisplay(a.ChangeC)) < 0.5)
+        if (!ChangesAnything(a))
             return $"{scope}: leave the thermostat adjustment as it is{(a.CurrentC is { } c ? $" ({Adjustment(c)})" : "")}; no step would make the oven more accurate.";
         return a.NewSettingC is { } set
             ? $"{scope}: set the oven's thermostat adjustment to {Adjustment(set)} (it's {Adjustment(a.CurrentC!.Value)} now)."
@@ -198,7 +233,8 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
     }
 
     /// <summary>Everything worth saying about a recommendation, after the headline.</summary>
-    public IEnumerable<string> AdviceDetails(AdjustmentAdvice a)
+    /// <param name="steps">With how to set it on the oven, in a line. The console lists the steps instead.</param>
+    public IEnumerable<string> AdviceDetails(AdjustmentAdvice a, bool steps = true)
     {
         var o = a.Options;
         yield return o.FavourC is { } fav
@@ -212,20 +248,20 @@ public sealed class Report(SessionInfo info, IReadOnlyList<PointResult> results)
         if (a.GainMeasured)
             yield return $"Measured from runs at different adjustments: each degree of adjustment moves this oven {a.Gain.ToString("F2", Inv)} degrees" +
                          (a.GainHalfWidthC is { } hw ? $" (±{hw.ToString("F2", Inv)})." : ".");
-        else if (o.Model == AdjustModel.Gain && Math.Abs(a.Gain - 1) > 1e-6)
+        else if (!a.GainFromProfile && o.Model == AdjustModel.Gain && Math.Abs(a.Gain - 1) > 1e-6)
             yield return $"This assumes the adjustment is scaled by the oven's own error slope, so each degree moves it {a.Gain.ToString("F2", Inv)} degrees. That hasn't been measured; see docs/oven-control-model.md.";
+        else if (a.GainFromProfile)
+            yield return $"Using the gain measured on this oven before (saved in its profile): each degree of adjustment moves it {a.Gain.ToString("F2", Inv)} degrees.";
         else
             yield return "This assumes the adjustment moves the oven by the same amount at every setting. That hasn't been measured for this oven: after adjusting, run the same setpoints again and analyze both runs together (see docs/oven-control-model.md).";
         if (a.Clamped)
             yield return $"The oven's adjustment only goes to ±{f.Span(o.RangeC, 0)}, so this is its limit. An error this large is worth a service call: the oven's sensor may be faulty.";
-        if (a.CurrentC is null && Math.Abs(f.DeltaToDisplay(a.ChangeC)) >= 0.5)
+        if (a.CurrentC is null && ChangesAnything(a))
             yield return "The run didn't record the oven's current adjustment. Give it with --adjustment and the app will say what to set it to.";
         if (a.Curved)
             yield return "The error bends with temperature rather than following a straight line, so where it matters, use the table of what to set.";
-        if (a.GainFromProfile)
-            yield return $"Using the gain measured on this oven before (its profile, from characterise): each degree of adjustment moves it {a.Gain.ToString("F2", Inv)} degrees.";
-        if (Math.Abs(f.DeltaToDisplay(a.ChangeC)) >= 0.5 && info.Oven is { IsGeneric: false, HowToChange: { Count: > 0 } change } oven)
-            yield return $"To set it on the {oven.Name}: {string.Join(" ", change.Select((step, i) => $"{i + 1}. {step}"))}";
+        if (steps && ChangesAnything(a) && HowToAdjust() is { } change)
+            yield return $"To set it on the {info.Oven!.Name}: {string.Join(" ", change.Select((step, i) => $"{i + 1}. {step}"))}";
         if (a.TooFewSetpoints is { } why)
             yield return $"{why} Worth adding: {string.Join(", ", a.AddSetpointsC.Select(RoundedSetpoint))}.";
     }

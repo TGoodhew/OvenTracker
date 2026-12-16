@@ -100,6 +100,13 @@ thing. Analyse them together, and add `--save-gains` to keep the result:
 OvenTracker analyze "Documents\OvenTracker\2026-11-20 1400" "Documents\OvenTracker\2026-11-22 0900" --oven <yours> --save-gains
 ```
 
+**At the end of a run.** `run` does this by itself. It looks in the runs folder for earlier runs of the same oven
+with the same meter and probe, and takes them all together with the new one. If the gain they measure differs
+from the saved one, it shows both, with the gain each setpoint gives on its own, and asks whether to update the
+profile. Each run at a new adjustment adds evidence, so the gain settles as you go. Convection counts only where
+the oven's convection conversion is known to have been off or on. If the setpoints disagree, one of the
+measurements may be bad: the app says so, and the answer it suggests is no.
+
 If one of the runs didn't record its adjustment, `--adjustment` fills it in for any run that didn't record one.
 
 **Repeatability.** Run the same setpoint again on another day, without changing anything, and analyse it with

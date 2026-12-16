@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, Iterator
 
 from .. import ovens
@@ -98,6 +99,23 @@ def _table(sb: _Text, headers: list[str], rows: Iterable[list[str]]) -> None:
         sb.line("| " + " | ".join(c.replace("|", "\\|") for c in r) + " |")
 
 
+@dataclass(frozen=True)
+class ModeFinding:
+    """What was found about a mode, in sentences: its average error (without the mode's name in front), how that
+    changes with temperature, and its swing. ``within``: the average error is within the tolerance."""
+
+    mode: OvenMode
+    within: bool
+    average: str
+    shape: str | None
+    swing: str | None
+
+
+#: What a recommendation's summary calls the setting to make (Report.SetItTo, ChangeItBy).
+SET_IT_TO = "Set it to"
+CHANGE_IT_BY = "Change it by"
+
+
 class Report:
     def __init__(self, info: "SessionInfo", results: list[PointResult]):
         self.info = info
@@ -178,36 +196,41 @@ class Report:
             )
         return rows
 
-    def findings(self) -> Iterator[str]:
-        """Plain-language findings for each mode."""
+    def mode_findings(self) -> Iterator[ModeFinding]:
         f = self.f
         info = self.info
         for s in by_mode(self.results):
-            mode = mode_name(s.mode)
             direction = "hot" if s.mean_offset_c >= 0 else "cold"
-            text = (
-                f"{mode}: runs {f.span(s.mean_offset_c)} {direction} on average over {s.points} "
+            average = (
+                f"runs {f.span(s.mean_offset_c)} {direction} on average over {s.points} "
                 f"setpoint{'' if s.points == 1 else 's'} (worst {f.span(s.max_abs_offset_c)})."
             )
+            shape = swing = None
             if s.gain_per_degree is not None and s.points >= 2:
                 spread = [r for r in self.results if r.point.mode == s.mode and r.metrics.offset_c is not None]
                 lo = min(spread, key=lambda r: r.point.setpoint_c)
                 hi = max(spread, key=lambda r: r.point.setpoint_c)
                 change = hi.metrics.offset_c - lo.metrics.offset_c  # type: ignore[operator]
                 if abs(change) >= max(info.options.precision_c * 2, 1.0):
-                    text += (
-                        f" The error {'grows' if change > 0 else 'shrinks'} with temperature: "
+                    shape = (
+                        f"The error {'grows' if change > 0 else 'shrinks'} with temperature: "
                         f"{f.D(lo.metrics.offset_c)} at {f.setpoint(lo.point.setpoint_c)}, "  # type: ignore[arg-type]
                         f"{f.D(hi.metrics.offset_c)} at {f.setpoint(hi.point.setpoint_c)}, "  # type: ignore[arg-type]
                         "so a single adjustment can't correct all of it."
                     )
                 else:
-                    text += " The error is about the same at every setpoint, so the oven's thermostat adjustment can correct it."
+                    shape = "The error is about the same at every setpoint, so the oven's thermostat adjustment can correct it."
             if s.mean_swing_c is not None:
-                text += f" The thermostat swings {f.span(s.mean_swing_c)} peak to peak" + (
+                swing = f"The thermostat swings {f.span(s.mean_swing_c)} peak to peak" + (
                     f", one cycle every {fixed(s.mean_cycle_minutes, 1)} min." if s.mean_cycle_minutes is not None else "."
                 )
-            yield text
+            yield ModeFinding(s.mode, abs(s.mean_offset_c) <= info.tolerance_c, average, shape, swing)
+
+    def findings(self) -> Iterator[str]:
+        """Plain-language findings for each mode."""
+        f = self.f
+        for m in self.mode_findings():
+            yield f"{mode_name(m.mode)}: " + " ".join(x for x in (m.average, m.shape, m.swing) if x is not None)
 
         for a in self.advice():
             yield self.advice_headline(a) + " Details are under Best adjustment."
@@ -291,22 +314,42 @@ class Report:
         return f"0 {f.symbol}" if abs(f.delta_to_display(c)) < 0.5 else f.D(c, 0)
 
     @staticmethod
-    def _scope(a: AdjustmentAdvice) -> str:
+    def scope(a: AdjustmentAdvice) -> str:
+        """What a recommendation is for: a mode, or both."""
         return mode_name(a.mode) if a.mode is not None else "Bake and convection (one adjustment for both)"
+
+    def changes_anything(self, a: AdjustmentAdvice) -> bool:
+        """Whether a recommendation is to change the setting, rather than leave it."""
+        return abs(self.f.delta_to_display(a.change_c)) >= 0.5
+
+    def advice_summary(self, a: AdjustmentAdvice) -> list[tuple[str, str]]:
+        """The recommendation at a glance: what to set the adjustment to, and what it is now."""
+        if not self.changes_anything(a):
+            where = f"at {self.adjustment(a.current_c)}; " if a.current_c is not None else "as it is; "
+            return [("Leave it", where + "no step would make the oven more accurate")]
+        if a.new_setting_c is not None:
+            return [(SET_IT_TO, self.adjustment(a.new_setting_c)), ("It's now", self.adjustment(a.current_c))]  # type: ignore[arg-type]
+        return [(CHANGE_IT_BY, self.f.D(a.change_c, 0)), ("It's now", "not recorded")]
+
+    def how_to_adjust(self) -> list[str] | None:
+        """The steps to change the oven's adjustment, when its profile has them."""
+        oven = self.info.oven
+        return oven.how_to_change if oven is not None and not oven.is_generic and oven.how_to_change else None
 
     def advice_headline(self, a: AdjustmentAdvice) -> str:
         """The recommendation in a sentence."""
         f = self.f
-        scope = self._scope(a)
-        if abs(f.delta_to_display(a.change_c)) < 0.5:
+        scope = self.scope(a)
+        if not self.changes_anything(a):
             now = f" ({self.adjustment(a.current_c)})" if a.current_c is not None else ""
             return f"{scope}: leave the thermostat adjustment as it is{now}; no step would make the oven more accurate."
         if a.new_setting_c is not None:
             return f"{scope}: set the oven's thermostat adjustment to {self.adjustment(a.new_setting_c)} (it's {self.adjustment(a.current_c)} now)."  # type: ignore[arg-type]
         return f"{scope}: change the oven's thermostat adjustment by {f.D(a.change_c, 0)}, from whatever it is set to now."
 
-    def advice_details(self, a: AdjustmentAdvice) -> Iterator[str]:
-        """Everything worth saying about a recommendation, after the headline."""
+    def advice_details(self, a: AdjustmentAdvice, steps: bool = True) -> Iterator[str]:
+        """Everything worth saying about a recommendation, after the headline. ``steps``: with how to set it on the
+        oven, in a line. The console lists the steps instead."""
         f = self.f
         info = self.info
         o = a.options
@@ -325,11 +368,13 @@ class Report:
                 f"Measured from runs at different adjustments: each degree of adjustment moves this oven {fixed(a.gain, 2)} degrees"
                 + (f" (±{fixed(a.gain_half_width_c, 2)})." if a.gain_half_width_c is not None else ".")
             )
-        elif o.model == AdjustModel.Gain and abs(a.gain - 1) > 1e-6:
+        elif not a.gain_from_profile and o.model == AdjustModel.Gain and abs(a.gain - 1) > 1e-6:
             yield (
                 f"This assumes the adjustment is scaled by the oven's own error slope, so each degree moves it {fixed(a.gain, 2)} degrees. "
                 "That hasn't been measured; see docs/oven-control-model.md."
             )
+        elif a.gain_from_profile:
+            yield f"Using the gain measured on this oven before (saved in its profile): each degree of adjustment moves it {fixed(a.gain, 2)} degrees."
         else:
             yield (
                 "This assumes the adjustment moves the oven by the same amount at every setting. That hasn't been measured for this oven: "
@@ -340,22 +385,13 @@ class Report:
                 f"The oven's adjustment only goes to ±{f.span(o.range_c, 0)}, so this is its limit. "
                 "An error this large is worth a service call: the oven's sensor may be faulty."
             )
-        if a.current_c is None and abs(f.delta_to_display(a.change_c)) >= 0.5:
+        if a.current_c is None and self.changes_anything(a):
             yield "The run didn't record the oven's current adjustment. Give it with --adjustment and the app will say what to set it to."
         if a.curved:
             yield "The error bends with temperature rather than following a straight line, so where it matters, use the table of what to set."
-        if a.gain_from_profile:
-            yield f"Using the gain measured on this oven before (its profile, from characterise): each degree of adjustment moves it {fixed(a.gain, 2)} degrees."
-        oven = info.oven
-        if (
-            abs(f.delta_to_display(a.change_c)) >= 0.5
-            and oven is not None
-            and not oven.is_generic
-            and oven.how_to_change is not None
-            and len(oven.how_to_change) > 0
-        ):
-            steps = " ".join(f"{i + 1}. {step}" for i, step in enumerate(oven.how_to_change))
-            yield f"To set it on the {oven.name}: {steps}"
+        change = self.how_to_adjust()
+        if steps and self.changes_anything(a) and change is not None:
+            yield f"To set it on the {info.oven.name}: " + " ".join(f"{i + 1}. {step}" for i, step in enumerate(change))  # type: ignore[union-attr]
         if a.too_few_setpoints is not None:
             yield f"{a.too_few_setpoints} Worth adding: {', '.join(self._rounded_setpoint(c) for c in a.add_setpoints_c)}."
 
