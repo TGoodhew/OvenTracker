@@ -92,7 +92,7 @@ def view(
     elif m.state == CoolingState.Learning:
         state = "[grey]Learning how fast this oven cools (a few minutes)…[/]"
     elif m.state == CoolingState.Cooling:
-        state = f"[cyan]Cooling[/] [grey](time constant {minutes_text((m.tau_seconds or 0) / 60)})[/]"
+        state = f"[deepskyblue1]Cooling[/] [grey](time constant {minutes_text((m.tau_seconds or 0) / 60)})[/]"
     elif m.state == CoolingState.Heating:
         state = "[yellow]Getting hotter: the oven is in use, or hasn't been turned off. Predictions resume once it cools.[/]"
     elif m.state == CoolingState.DoorOpen:
@@ -113,7 +113,7 @@ def view(
         else:
             when = f"about {minutes_text(eta / 60)}"
         at = short_time(datetime.now() + timedelta(seconds=eta)) if eta is not None and eta > 0 else ""
-        targets.add_row(*(markup(x) for x in (escape(t.label), escape(f.T(t.target_c, 0)), when, at)))
+        targets.add_row(*(markup(x) for x in (escape(t.label), f"[bold]{escape(f.T(t.target_c, 0))}[/]", when, at)))
 
     samples = list(m.samples)
     chart_width = max(40, width - 4)
@@ -126,9 +126,9 @@ def view(
 
     battery = battery_text.markup(battery_percent)
     if ready:
-        line3 = "Carrying on with the next setpoint." if auto_carry_on else f"[bold]The oven is ready for {escape(nxt.label)}.[/] Press [bold]C[/] to carry on."
+        line3 = "Carrying on with the next setpoint." if auto_carry_on else f"[bold]The oven is ready for {escape(nxt.label)}.[/] Press [key]C[/] to carry on."
     else:
-        line3 = f"Waiting until the oven is below {escape(f.T(nxt.target_c, 0))} for [bold]{escape(nxt.label)}[/]. Leave the door shut."
+        line3 = f"Waiting until the oven is below [bold]{escape(f.T(nxt.target_c, 0))}[/] for [bold]{escape(nxt.label)}[/]. Leave the door shut."
     parts: list[Any] = [
         Panel(
             rows(
@@ -146,8 +146,8 @@ def view(
         targets,
         Panel(chart, header="[grey]oven temperature while cooling · the target dotted[/]", border=box.ROUNDED, border_style="grey35", expand=True),
         markup(
-            "[grey]Keys:[/] [bold]C[/] carry on now   [bold]Q[/] stop here (saved; carry on later with [bold]--resume[/])"
-            + (f"   [grey]room temperature assumed {escape(f.T(m.ambient_c, 0))} (--ambient to set it)[/]" if ambient_assumed else "")
+            "[grey]Keys:[/] [key]C[/] carry on now   [key]Q[/] stop here (saved; carry on later with [cyan]--resume[/])"
+            + (f"   [grey]room temperature assumed {escape(f.T(m.ambient_c, 0))} ([cyan]--ambient[/] to set it)[/]" if ambient_assumed else "")
         ),
     ]
     if notice is not None:

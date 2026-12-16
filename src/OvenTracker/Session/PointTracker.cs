@@ -303,7 +303,7 @@ public sealed class PointTracker(
         // Without a live display (output to a file or pipe, or no console): a line now and then instead.
         async Task RunPlainAsync()
         {
-            AnsiConsole.MarkupLine($"[bold]{point.Index} of {pointCount}: {Markup.Escape(Temp.ModeName(point.Mode))} {Markup.Escape(format.Setpoint(point.SetpointC))}{Markup.Escape(Report.AimsAt(point, format))}[/]" +
+            AnsiConsole.MarkupLine($"[grey]{point.Index} of {pointCount}:[/] {Theme.Mode(point.Mode, $"{Temp.ModeName(point.Mode)} {format.Setpoint(point.SetpointC)}{Report.AimsAt(point, format)}")}" +
                                    (canReadKeys ? "   [grey]keys: P preheated · B battery swap · N N finish · R R restart · S S skip · Q Q quit[/]" : ""));
             var lastLine = double.NegativeInfinity;
             var lastPhase = analyzer.Phase;

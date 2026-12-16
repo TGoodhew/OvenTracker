@@ -28,8 +28,8 @@ public static class ConsoleReport
         if (m.Reason == CompletionReason.TimedOut && !m.MetPrecision)
             grid.AddRow("", "[yellow]The mean did not settle within the time limit; treat this one with care.[/]");
         AnsiConsole.Write(new Panel(grid)
-            .Header($"[bold]{Temp.ModeName(r.Point.Mode)} {Markup.Escape(f.Setpoint(r.Point.SetpointC) + Report.AimsAt(r.Point, f))}[/]")
-            .Border(BoxBorder.Rounded).BorderColor(Color.Orange1));
+            .Header(Theme.Mode(r.Point.Mode, $"{Temp.ModeName(r.Point.Mode)} {f.Setpoint(r.Point.SetpointC)}{Report.AimsAt(r.Point, f)}"))
+            .Border(BoxBorder.Rounded).BorderColor(v switch { Verdict.Accurate => Color.Green, Verdict.Borderline => Color.Yellow, Verdict.OutOfTolerance => Color.Red, _ => Color.Grey }));
     }
 
     /// <summary>
@@ -38,7 +38,7 @@ public static class ConsoleReport
     /// </summary>
     public static void Full(Report report)
     {
-        AnsiConsole.Write(new Rule("[orange1]Results[/]").LeftJustified());
+        AnsiConsole.Write(new Rule("[orange1]Results[/]").LeftJustified().RuleStyle("grey35"));
         // The full row is too wide for most windows, so the console shows it as two tables, each mode's setpoints together.
         // How many cycles each used, and how the modes' swings and times compare, are in report.md.
         int[] accuracy = [0, 1, 2, 3, 4, 5], behaviour = [0, 1, 6, 7, 8, 9, 10, 11];
@@ -60,7 +60,13 @@ public static class ConsoleReport
             Heading("Bake against convection");
             const int shown = 5; // the rest is in the table above
             var t = NewTable(Report.ComparisonColumns.Take(shown));
-            foreach (var r in comparison) t.AddRow(r.Take(shown).Select((c, i) => i == 3 ? $"[bold]{Markup.Escape(c)}[/]" : Markup.Escape(c)).ToArray());
+            foreach (var r in comparison) t.AddRow(r.Take(shown).Select((c, i) => i switch
+            {
+                1 => $"[{Theme.ColorOf(OvenMode.Bake)}]{Markup.Escape(c)}[/]",
+                2 => $"[{Theme.ColorOf(OvenMode.Convection)}]{Markup.Escape(c)}[/]",
+                3 => $"[bold]{Markup.Escape(c)}[/]",
+                _ => Markup.Escape(c),
+            }).ToArray());
             AnsiConsole.Write(t);
         }
 
@@ -68,11 +74,11 @@ public static class ConsoleReport
         if (modes.Count > 0)
         {
             AnsiConsole.WriteLine();
-            AnsiConsole.Write(new Rule("[orange1]What it means[/]").LeftJustified());
+            AnsiConsole.Write(new Rule("[orange1]What it means[/]").LeftJustified().RuleStyle("grey35"));
             foreach (var m in modes)
             {
                 AnsiConsole.WriteLine();
-                AnsiConsole.MarkupLine($"[bold]{Temp.ModeName(m.Mode)}[/] [{(m.Within ? "green" : "red")}]{Markup.Escape(m.Average)}[/]");
+                AnsiConsole.MarkupLine($"{Theme.Mode(m.Mode)} [{(m.Within ? "green" : "red")}]{Markup.Escape(m.Average)}[/]");
                 Bullets(new[] { m.Shape, m.Swing }.OfType<string>());
             }
         }
@@ -85,7 +91,7 @@ public static class ConsoleReport
         var advice = report.Advice();
         if (advice.Count == 0) return;
         AnsiConsole.WriteLine();
-        AnsiConsole.Write(new Rule("[orange1]Best adjustment[/]").LeftJustified());
+        AnsiConsole.Write(new Rule("[orange1]Best adjustment[/]").LeftJustified().RuleStyle("grey35"));
         foreach (var a in advice) Adjustment(report, a);
         if (advice.Any(report.ChangesAnything) && report.HowToAdjust() is { } steps)
         {
@@ -127,7 +133,7 @@ public static class ConsoleReport
     {
         var f = report.Format;
         static string Two(double g) => g.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-        AnsiConsole.Write(new Rule("[orange1]How far the adjustment moves your oven[/]").LeftJustified());
+        AnsiConsole.Write(new Rule("[orange1]How far the adjustment moves your oven[/]").LeftJustified().RuleStyle("grey35"));
         AnsiConsole.WriteLine();
         var runs = review.Runs.Count == 1 ? "the earlier run" : $"the {review.Runs.Count} earlier runs";
         AnsiConsole.MarkupLine($"The gain is how many degrees the oven moves for each degree of adjustment. This run and {runs} at other settings measure it:");
@@ -136,7 +142,7 @@ public static class ConsoleReport
         AnsiConsole.WriteLine();
         var t = NewTable(["Mode", "Saved", "Measured", "±95 %", "At each setpoint"]);
         foreach (var m in review.Modes)
-            t.AddRow($"[bold]{Temp.ModeName(m.Mode)}[/]", m.Saved is { } s ? Two(s) : "none", $"[bold][{(m.Suspect ? "yellow" : "green")}]{Two(m.Gain)}[/][/]", Two(m.HalfWidth),
+            t.AddRow(Theme.Mode(m.Mode), m.Saved is { } s ? Two(s) : "none", $"[bold][{(m.Suspect ? "yellow" : "green")}]{Two(m.Gain)}[/][/]", Two(m.HalfWidth),
                 Markup.Escape(string.Join(", ", m.Setpoints.Select(p => $"{f.Setpoint(p.SetpointC)}: {Two(p.Gain)}"))));
         AnsiConsole.Write(t);
         foreach (var m in review.Modes.Where(m => m.Suspect))
@@ -168,7 +174,7 @@ public static class ConsoleReport
         foreach (var r in rows)
         {
             if (mode is not null && r[0] != mode) t.AddRow(r.Select(_ => "").ToArray());
-            t.AddRow([r[0] == mode ? "" : $"[bold]{r[0]}[/]", .. r[1..]]);
+            t.AddRow([r[0] == mode ? "" : Theme.ModeCell(r[0]), .. r[1..]]);
             mode = r[0];
         }
         AnsiConsole.Write(t);
@@ -177,10 +183,13 @@ public static class ConsoleReport
     static void Bullets(IEnumerable<string> lines) => Pairs(lines.Select(l => ("[grey]•[/]", l)));
 
     /// <summary>Lines with a mark in front, wrapped text lining up under the text rather than the mark.</summary>
-    static void Pairs(IEnumerable<(string Mark, string Text)> lines)
+    static void Pairs(IEnumerable<(string Mark, string Text)> lines) => AnsiConsole.Write(PairGrid(lines.Select(l => (l.Mark, Markup.Escape(l.Text)))));
+
+    /// <summary>Two columns of markup: a label or mark, and its text, which wraps under itself.</summary>
+    internal static Grid PairGrid(IEnumerable<(string Mark, string Text)> lines)
     {
         var grid = new Grid().AddColumn(new GridColumn().NoWrap()).AddColumn();
-        foreach (var (mark, text) in lines) grid.AddRow(mark, Markup.Escape(text));
-        AnsiConsole.Write(grid);
+        foreach (var (mark, text) in lines) grid.AddRow(mark, text);
+        return grid;
     }
 }

@@ -3,6 +3,7 @@ and flagged in the report when no one confirmed it off (the C# app's ConvectionC
 
 from __future__ import annotations
 
+import io
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -151,15 +152,13 @@ def test_a_convection_prompt_reminds_to_check_the_conversion():
     ge = ovens.find("ge-phs925")
     assert ge is not None
     point = TestPoint(2, OvenMode.Convection, F400)
-    steps = (
-        "Check the GE Profile PHS925ST1SS's convection conversion is off. To turn it off: 1. Touch BAKE and BROIL HI/LO at the same time "
-        "until the display shows SF. 2. Touch CONVECTION COOK until the display shows CON OFF. 3. Touch START."
-    )
-    assert conversion_reminder(ge, 0.0, point, f) == steps
-    assert conversion_reminder(ge, None, point, f) == steps
-    assert conversion_reminder(ge, CONVERSION_25F, point, f) == "Convection conversion on: the oven aims at 375 °F, and the app allows for it."
-    assert conversion_reminder(ovens.DEFAULT, 0.0, point, f) == "Check the oven's convection conversion is off."
-    assert conversion_reminder(replace(ovens.DEFAULT, key="my-oven", name="My oven", convection_conversion_c=None), 0.0, point, f) is None
+    for conversion_c in (0.0, None):
+        text, steps = conversion_reminder(ge, conversion_c, point, f)
+        assert text == "Check the GE Profile PHS925ST1SS's convection conversion is off."
+        assert steps is not None and steps.steps == ge.how_to_turn_off_conversion
+    assert conversion_reminder(ge, CONVERSION_25F, point, f) == ("Convection conversion on: the oven aims at 375 °F, and the app allows for it.", None)
+    assert conversion_reminder(ovens.DEFAULT, 0.0, point, f) == ("Check the oven's convection conversion is off.", None)
+    assert conversion_reminder(replace(ovens.DEFAULT, key="my-oven", name="My oven", convection_conversion_c=None), 0.0, point, f) == (None, None)
 
 
 def test_the_reset_wait_cools_to_what_the_oven_aimed_at_before():
@@ -174,11 +173,13 @@ def _ask(monkeypatch, oven, answers: list[str]):
 
     given = iter(answers)
     monkeypatch.setattr(prompts, "selection", lambda title, choices, converter=str, token=None: next(given))
-    shown: list[str] = []
-    console = ui.get()
-    monkeypatch.setattr(console, "print", lambda *a, **k: shown.append(" ".join(str(getattr(x, "plain", x)) for x in a)))
-    answer = run_command.ask_conversion(oven, CONVERSION_25F, UnitFormatter(TempUnit.Fahrenheit))
-    return answer, "\n".join(shown)
+    buffer = io.StringIO()
+    before = ui.use(ui.make(file=buffer, width=200, color_system=None))
+    try:
+        answer = run_command.ask_conversion(oven, CONVERSION_25F, UnitFormatter(TempUnit.Fahrenheit))
+    finally:
+        ui.use(before)
+    return answer, buffer.getvalue()
 
 
 def test_off_on_and_not_sure_are_the_answers(monkeypatch):
@@ -188,7 +189,7 @@ def test_off_on_and_not_sure_are_the_answers(monkeypatch):
     # Not sure: the steps again, and the question again.
     answer, shown = _ask(monkeypatch, ge, ["not sure", "off"])
     assert answer == 0.0
-    assert "To check it: To turn it off on the GE Profile PHS925ST1SS:" in shown
+    assert "To check it on the GE Profile PHS925ST1SS, and turn it off" in shown
     # For an oven the app doesn't know, not sure leaves it unknown.
     answer, shown = _ask(monkeypatch, ovens.DEFAULT, ["not sure"])
     assert answer is None

@@ -25,9 +25,10 @@ from ..session.report import (
     minutes,
     verdict_text,
 )
-from ..units import mode_name
+from ..units import OvenMode, mode_name
 from . import console as ui
 from .dashboard import offset_markup
+from .theme import color_of, mode_style, mode_text, pair_grid
 from .widgets import Panel, Rule, cell, grid, table
 
 
@@ -62,9 +63,9 @@ def point_summary(report: Report, r: PointResult) -> None:
     c.print(
         Panel(
             g,
-            header=f"[bold]{mode_name(r.point.mode)} {ui.escape(f.setpoint(r.point.setpoint_c) + aims_at(r.point, f))}[/]",
+            header=mode_text(r.point.mode, f"{mode_name(r.point.mode)} {f.setpoint(r.point.setpoint_c)}{aims_at(r.point, f)}"),
             border=box.ROUNDED,
-            border_style="orange1",
+            border_style=verdict_color(v),
         )
     )
 
@@ -94,7 +95,8 @@ def full(report: Report) -> None:
         shown = 5  # the rest is in the table above
         ct = table(COMPARISON_COLUMNS[:shown])
         for r in comparison:
-            ct.add_row(*(Text(x, style="bold" if i == 3 else "") for i, x in enumerate(r[:shown])))
+            styles = ["", color_of(OvenMode.Bake), color_of(OvenMode.Convection), "bold", ""]
+            ct.add_row(*(Text(x, style=style) for x, style in zip(r[:shown], styles)))
         c.print(ct)
 
     modes = list(report.mode_findings())
@@ -103,7 +105,7 @@ def full(report: Report) -> None:
         c.print(Rule("[orange1]What it means[/]"))
         for m in modes:
             c.print()
-            c.print(f"[bold]{mode_name(m.mode)}[/] [{'green' if m.within else 'red'}]{ui.escape(m.average)}[/]")
+            c.print(f"{mode_text(m.mode)} [{'green' if m.within else 'red'}]{ui.escape(m.average)}[/]")
             _bullets(x for x in (m.shape, m.swing) if x is not None)
     conversion = report.conversion_finding()
     if conversion is not None:
@@ -166,7 +168,7 @@ def gains(report: Report, review: GainReview, oven: OvenProfile) -> None:
     t = table(["Mode", "Saved", "Measured", "±95 %", "At each setpoint"])
     for m in review.modes:
         t.add_row(
-            Text(mode_name(m.mode), style="bold"),
+            Text(mode_name(m.mode), style=mode_style(mode_name(m.mode))),
             Text(fixed(m.saved, 2) if m.saved is not None else "none"),
             Text.from_markup(f"[bold][{'yellow' if m.suspect else 'green'}]{fixed(m.gain, 2)}[/][/]"),
             Text(fixed(m.half_width, 2)),
@@ -195,7 +197,7 @@ def _by_mode(headers: Sequence[str], rows: Sequence[Sequence[tuple[str, str]]], 
     for r in rows:
         if mode is not None and r[0][0] != mode:
             t.add_row(*("" for _ in r))
-        first = cell("" if r[0][0] == mode else r[0][0], style="bold", fold=no_wrap)
+        first = cell("" if r[0][0] == mode else r[0][0], style=mode_style(r[0][0]), fold=no_wrap)
         t.add_row(first, *(cell(x, style=style, fold=no_wrap) for x, style in r[1:]))
         mode = r[0][0]
     ui.get().print(t)
@@ -207,7 +209,4 @@ def _bullets(lines: Iterable[str]) -> None:
 
 def _pairs(lines: Iterable[tuple[str, str]]) -> None:
     """Lines with a mark in front, wrapped text lining up under the text rather than the mark."""
-    g = grid(no_wrap_first=True)
-    for mark, text in lines:
-        g.add_row(Text.from_markup(mark), Text(text))
-    ui.get().print(g)
+    ui.get().print(pair_grid((mark, ui.escape(text)) for mark, text in lines))

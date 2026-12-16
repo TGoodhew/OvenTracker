@@ -76,7 +76,7 @@ def test_run_remembers_it_without_losing_what_else_is_saved(tmp_path):
     folder = str(tmp_path)
     ovens.save(GE, folder)
     older = replace(GE, gains=None)  # a resumed run's copy
-    assert "puts bake first" in save_priority(older, BAKE, folder)
+    assert "puts [bake]bake[/] first" in save_priority(older, BAKE, folder)
     now = ovens.find("ge-phs925", folder)
     assert now.priority_mode == BAKE
     assert now.gains[BAKE].gain == 1.05

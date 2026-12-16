@@ -22,8 +22,8 @@ OvenTracker run --oven ge-phs925 ...
 | Adjustment step and range | The best adjustment is rounded to the oven's steps and kept within its range (unless `--adjust-step` / `--adjust-range` say otherwise). |
 | One adjustment for both modes | Whether the best adjustment suits bake and convection together, or each on its own. |
 | How to read it | Shown before the run, with the question about the oven's current adjustment. |
-| How to change it | Shown in the report's *Best adjustment*: "To set it on the GE Profile PHS925ST1SS: 1. Touch BROIL HI/LO and BAKE …". |
-| Convection conversion | The "Before you start" note: by how much, and how to turn it off for the test. |
+| How to change it | Shown as numbered steps after the results, when the app asks for a change, and in the report's *Best adjustment*: "To set it on the GE Profile PHS925ST1SS: 1. Touch BROIL HI/LO and BAKE …". |
+| Convection conversion | What the app asks and shows before a run with convection and at each convection prompt: by how much, and how to turn it off. |
 | Typical thermostat cycle | The default time per setpoint: at least an hour plus six cycles (180 minutes for a 20-minute cycle) instead of 120. |
 | Measured gains | How far one degree of adjustment really moves the oven, per mode. The best adjustment uses them instead of assuming 1:1. `characterise` measures them and saves them to the profile. |
 

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, TypeVar
 
 from ..netfmt import fixed, round_even
-from ..units import UnitFormatter
+from ..units import OvenMode, UnitFormatter, mode_name
 from .cancel import CancellationToken
 
 T = TypeVar("T")
@@ -72,23 +72,30 @@ def view(
     oven_c: float | None,
     battery_percent: float | None,
     reminder: str | None = None,
+    steps: Any = None,
+    mode: OvenMode | None = None,
 ) -> Any:
     """The prompt as the live display draws it. ``reminder``: a line under the setting, e.g. to check the oven's
-    convection conversion is off."""
+    convection conversion is off. ``steps``: the oven's steps for it (a StepList), shown under that. ``mode``: drawn in
+    its colour, so a change of mode is plain to see."""
     from rich import box
 
     from ..ui import battery_text
     from ..ui.console import escape
+    from ..ui.theme import color_of, verdicts
     from ..ui.widgets import FigletText, Panel, markup, rows
 
+    color = "orange1" if mode is None else color_of(mode)
     parts: list[Any] = []
     if done is not None:
-        parts.append(markup(f"[green]{escape(done)}[/]"))
+        parts.append(markup(verdicts(done)))
     parts.append(markup(f"[bold]{escape(heading)}[/]"))
     for line in big:
-        parts.append(FigletText(for_figlet(line), "orange1"))
+        parts.append(FigletText(for_figlet(line), color))
     if reminder is not None:
         parts.append(markup(f"[bold][yellow]{escape(reminder)}[/][/]"))
+    if steps is not None:
+        parts.append(steps.render())
     battery = battery_text.markup(battery_percent)
     parts.append(
         markup(
@@ -99,7 +106,7 @@ def view(
         )
     )
     parts.append(markup(keys))
-    return Panel(rows(*parts), border=box.DOUBLE, border_style="orange1", expand=True)
+    return Panel(rows(*parts), border=box.DOUBLE, border_style=color, expand=True)
 
 
 class ChangePrompt:
@@ -111,15 +118,22 @@ class ChangePrompt:
         self._token = token
 
     def ask(
-        self, heading: str, mode_name: str, setpoint_c: float, done: str | None, wait_offer: str | None, reminder: str | None = None
+        self,
+        heading: str,
+        mode: OvenMode,
+        setpoint_c: float,
+        done: str | None,
+        wait_offer: str | None,
+        reminder: str | None = None,
+        steps: Any = None,
     ) -> ChangeChoice:
         """``heading``: "SET THE OVEN TO" or "CHANGE THE OVEN TO". ``done``: what was just finished. ``wait_offer``:
         if the oven should cool first, what W offers. ``reminder``: a line to show under the setting, e.g. to check the
-        oven's convection conversion is off."""
+        oven's convection conversion is off. ``steps``: the oven's steps for it (a StepList), shown under that."""
         from ..ui.console import escape
 
-        keys = "[bold]Enter[/] it's set and started: track it   [bold]S[/] skip this setpoint   [bold]F[/] finish the session" + (
-            "" if wait_offer is None else f"   [bold]W[/] {escape(wait_offer)}"
+        keys = "[key]Enter[/] it's set and started: track it   [key]S[/] skip this setpoint   [key]F[/] finish the session" + (
+            "" if wait_offer is None else f"   [key]W[/] {escape(wait_offer)}"
         )
         f = self._f
         temp = f"{fixed(round_even(f.to_display(setpoint_c)), 0)} {f.symbol}"
@@ -135,11 +149,12 @@ class ChangePrompt:
                 return ChangeChoice.Wait
             return None
 
+        name = mode_name(mode).upper()
         # The mode and the temperature on lines of their own, so neither wraps in a narrow window.
-        result = self._wait_for_key(f"{heading} {mode_name.upper()} {temp}", heading, [mode_name.upper(), temp], done, keys, choose, reminder)
+        result = self._wait_for_key(f"{heading} {name} {temp}", heading, [name, temp], done, keys, choose, reminder, steps, mode)
         return result if result is not None else ChangeChoice.Finish
 
-    def ask_to_set_adjustment(self, done: str, to_text: str) -> bool:
+    def ask_to_set_adjustment(self, done: str, to_text: str, steps: Any = None) -> bool:
         """Characterise: asks for the oven's adjustment to be changed, reminding until Enter (True) or F (False)."""
 
         def choose(key: str) -> bool | None:
@@ -154,15 +169,16 @@ class ChangePrompt:
             "SET THE OVEN'S THERMOSTAT ADJUSTMENT TO",
             [to_text],
             done,
-            "[bold]Enter[/] it's set   [bold]F[/] stop here (carry on later with --resume)",
+            "[key]Enter[/] it's set   [key]F[/] stop here (carry on later with --resume)",
             choose,
+            steps=steps,
         )
         return bool(r) if r is not None else False
 
     def ask_turn_off(self, done: str | None) -> None:
         """At the end of a session: asks for the oven to be turned off, reminding until Enter."""
         self._wait_for_key(
-            "TURN THE OVEN OFF", "TURN THE OVEN", ["OFF"], done, "[bold]Enter[/] it's off", lambda k: True if k in ("\r", "\n", " ") else None
+            "TURN THE OVEN OFF", "TURN THE OVEN", ["OFF"], done, "[key]Enter[/] it's off", lambda k: True if k in ("\r", "\n", " ") else None
         )
 
     def _wait_for_key(
@@ -174,6 +190,8 @@ class ChangePrompt:
         keys: str,
         choose: Callable[[str], T | None],
         reminder: str | None = None,
+        steps: Any = None,
+        mode: OvenMode | None = None,
     ) -> T | None:
         from ..ui import console as ui
         from ..ui.keys import KEYS, upper
@@ -191,7 +209,18 @@ class ChangePrompt:
 
         def render() -> Any:
             return view(
-                heading, big, done, keys, since(), self._remind_every, self._f, self._poller.last_celsius, self._poller.battery_percent, reminder
+                heading,
+                big,
+                done,
+                keys,
+                since(),
+                self._remind_every,
+                self._f,
+                self._poller.last_celsius,
+                self._poller.battery_percent,
+                reminder,
+                steps,
+                mode,
             )
 
         def remind() -> bool:
@@ -214,6 +243,8 @@ class ChangePrompt:
                 console.print(f"[bold]>>> {ui.escape(heading)} {ui.escape(' '.join(big))}[/]")
                 if reminder is not None:
                     console.print(f"[yellow]{ui.escape(reminder)}[/]")
+                if steps is not None:
+                    console.print(steps.render())
                 console.print(keys)
                 while not token.is_cancellation_requested and choice is None:
                     while KEYS.available() and choice is None:

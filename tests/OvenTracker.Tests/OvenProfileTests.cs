@@ -142,15 +142,6 @@ public class OvenProfileTests
     }
 
     [Fact]
-    public void TheConvectionNoteIsTheOvensOwn()
-    {
-        var ge = RunCommand.ConvectionNote(OvenProfiles.Find("ge-phs925", Empty)!, F);
-        Assert.Contains("lowers convection settings by about 25 °F", ge);
-        Assert.Contains("CON OFF", ge);
-        Assert.Contains("e.g. by 25 °F", RunCommand.ConvectionNote(OvenProfiles.Default, F));
-    }
-
-    [Fact]
     public void AnUnknownOvenIsRejected()
     {
         var result = new RunSettings { Oven = "no-such-oven" }.Validate();

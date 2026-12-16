@@ -8,7 +8,7 @@ import sys
 import traceback
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from .. import __version__, ovens
 from ..analysis.characterisation import CharacteriseInfo
@@ -37,6 +37,9 @@ from .analyze import load as load_run
 from .analyze import save_characterisation_rich
 from .names import APP_NAME
 from .shared import SharedSettings, parse_priority
+
+if TYPE_CHECKING:
+    from ..ui.theme import StepList
 
 #: Room temperature to assume when it wasn't measured or given: 70 °F.
 ASSUMED_AMBIENT_C = 21.0
@@ -310,20 +313,6 @@ def probe_range_warning(sensor: Sensor | None, setpoints_c: list[float], f: Unit
     return "\n".join(lines), bool(over)
 
 
-def convection_note(oven: OvenProfile, f: UnitFormatter) -> str:
-    """The "Before you start" line about convection conversion: the oven's own, with how to turn it off, or a general one."""
-    from ..ui.console import escape
-
-    if oven.convection_conversion_c is not None:
-        steps = oven.how_to_turn_off_conversion
-        off = f" To turn it off: {' '.join(f'{i + 1}. {step}' for i, step in enumerate(steps))}" if steps else ""
-        return (
-            f"• The {escape(oven.name)} lowers convection settings by about {escape(f.span(oven.convection_conversion_c, 0))} by itself. "
-            f"Turn that off for the test, or enter the temperature it actually targets.{escape(off)}\n"
-        )
-    return "• If your oven lowers convection temperatures automatically (e.g. by 25 °F), turn that off, or enter the temperature it actually targets.\n"
-
-
 def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: CancellationToken | None = None) -> float | None:
     """Before a run with convection: is the oven's convection conversion off? Shows how to turn it off, and asks again
     when not sure, if the oven's profile says how; otherwise not sure is taken as not known. The conversion in effect:
@@ -332,7 +321,8 @@ def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: 
 
     from ..ui import console as ui
     from ..ui import prompts
-    from ..ui.widgets import Panel, markup
+    from ..ui.theme import StepList
+    from ..ui.widgets import Panel, markup, rows
 
     c = ui.get()
     known = not oven.is_generic
@@ -341,13 +331,13 @@ def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: 
         if known
         else f"Many ovens lower convection settings by themselves (often by {f.span(amount_c, 0)}), and still show the temperature you entered."
     )
-    steps_list = oven.how_to_turn_off_conversion
-    steps = (
-        f"To turn it off on the {oven.name}: {' '.join(f'{i + 1}. {x}' for i, x in enumerate(steps_list))}" if steps_list and known else None
-    )
+    steps = StepList.of(oven, oven.how_to_turn_off_conversion, f"To turn it off on the {oven.name}")
+    body = [markup(ui.escape(what)), markup(""), markup("For a true measurement of convection it should be [bold]off[/].")]
+    if steps is not None:
+        body += [markup(""), steps.render()]
     c.print(
         Panel(
-            markup(ui.escape(what) + " For a true measurement of convection it should be [bold]off[/]." + ("" if steps is None else "\n" + ui.escape(steps))),
+            rows(*body),
             header="[yellow]Convection conversion[/]",
             border=box.ROUNDED,
             border_style="yellow",
@@ -376,13 +366,15 @@ def ask_conversion(oven: OvenProfile, amount_c: float, f: UnitFormatter, token: 
                 "If the report finds convection much colder than bake, it may be the conversion."
             )
             return None
-        c.print(f"[grey]To check it: {ui.escape(steps)}[/]")
+        c.print(replace(steps, title=f"To check it on the {oven.name}, and turn it off").render())
+        c.print()
 
 
 def save_priority(oven: OvenProfile, mode: OvenMode | None, oven_folder: str | None = None) -> str | None:
     """Saves the mode put first (--priority) in the oven's profile, as it is on disk, for later runs. What to say about
     it, as markup; None when nothing changed. Not for the generic profile, which stands for every oven."""
     from ..ui import console as ui
+    from ..ui.theme import mode_text
 
     if oven.is_generic:
         return "[yellow]--priority is used for this run but can't be remembered for the generic oven: choose yours with --oven.[/]"
@@ -393,7 +385,7 @@ def save_priority(oven: OvenProfile, mode: OvenMode | None, oven_folder: str | N
         ovens.save(replace(now, priority_mode=mode), oven_folder)
     except OSError as ex:
         return f"[yellow]Couldn't save --priority for later runs: {ui.escape(str(ex))}[/]"
-    what = f"puts {mode_name(mode).lower()} first" if mode is not None else "weighs bake and convection equally"
+    what = f"puts {mode_text(mode, mode_name(mode).lower())} first" if mode is not None else "weighs bake and convection equally"
     return f"[green]Saved[/] for the {ui.escape(now.name)}: the best adjustment {what}."
 
 
@@ -447,16 +439,17 @@ def offer_gain_update(
     return replace(info, oven=oven, adjust=replace(report.adjust_options, known_gains={k: g.gain for k, g in gains.items()}))
 
 
-def conversion_reminder(oven: OvenProfile, conversion_c: float | None, point: TestPoint, f: UnitFormatter) -> str | None:
-    """The line under a convection prompt about the oven's conversion: to turn it off, or that it's allowed for."""
+def conversion_reminder(oven: OvenProfile, conversion_c: float | None, point: TestPoint, f: UnitFormatter) -> tuple[str | None, StepList | None]:
+    """The line under a convection prompt about the oven's conversion, with the steps to turn it off; or that it's
+    allowed for."""
+    from ..ui.theme import StepList
+
     if conversion_for(oven) is None:
-        return None
+        return None, None
     if conversion_c is not None and conversion_c > 0:
-        return f"Convection conversion on: the oven aims at {f.setpoint(point.setpoint_c - conversion_c)}, and the app allows for it."
+        return f"Convection conversion on: the oven aims at {f.setpoint(point.setpoint_c - conversion_c)}, and the app allows for it.", None
     name = "the oven's" if oven.is_generic else f"the {oven.name}'s"
-    steps_list = oven.how_to_turn_off_conversion
-    steps = f" To turn it off: {' '.join(f'{i + 1}. {x}' for i, x in enumerate(steps_list))}" if steps_list and not oven.is_generic else ""
-    return f"Check {name} convection conversion is off.{steps}"
+    return f"Check {name} convection conversion is off.", StepList.of(oven, oven.how_to_turn_off_conversion, "If it isn't")
 
 
 def _missing_without_terminal(s: RunSettings) -> str | None:
@@ -542,7 +535,7 @@ def _check_auto_power_off(
         warning = advice_for(driver.auto_power_off, setting, settings.is_auto_power_off_turned_off(key))
         if warning is None:
             if setting.state == AutoPowerOffState.Off:
-                c.print("[grey]Auto power-off is off.[/]")
+                c.print("Auto power-off is [green]off[/].")
             elif driver.auto_power_off is not None and settings.is_auto_power_off_turned_off(key):
                 c.print("[grey]Auto power-off: you said it's turned off on this meter.[/]")
             return True
@@ -551,7 +544,7 @@ def _check_auto_power_off(
         if warning.steps:
             body.append("")
             body.append("To turn it off:")
-            body.extend(f"  {i + 1}. {ui.escape(step)}" for i, step in enumerate(warning.steps))
+            body.extend(f"  [orange1]{i + 1}.[/] {ui.escape(step)}" for i, step in enumerate(warning.steps))
         if warning.source is not None:
             body.append(f"[grey]({ui.escape(warning.source)})[/]")
         on = warning.kind == AutoPowerOffWarningKind.On
@@ -602,8 +595,9 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     from rich import box
 
     from ..ui import console as ui
-    from ..ui import console_report, prompts
-    from ..ui.widgets import FigletText, Panel, Rule, markup, plain_print, table
+    from ..ui import battery_text, console_report, prompts, start_screen
+    from ..ui.theme import StepList, mode_text
+    from ..ui.widgets import FigletText, Panel, Rule, markup, plain_print
 
     c = ui.get()
     error = s.validate()
@@ -672,8 +666,8 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         if driver.not_found_help and driver.not_found_help not in shown:
             c.print(ui.escape(driver.not_found_help))
         c.print(
-            f"[bold]{APP_NAME} meters[/] lists what each kind of meter can see. Give the meter's location with [bold]--resource[/] "
-            f"({ui.escape(driver.resource_help)}), or another kind of meter with [bold]--meter[/] ({ui.escape(drivers.names())})."
+            f"[cyan]{APP_NAME} meters[/] lists what each kind of meter can see. Give the meter's location with [cyan]--resource[/] "
+            f"({ui.escape(driver.resource_help)}), or another kind of meter with [cyan]--meter[/] ({ui.escape(drivers.names())})."
         )
         return 1
     meter = found.meter
@@ -706,10 +700,10 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
             config = _status(f"The meter is on {ui.escape(config.description)}. {ui.escape(driver.not_temperature_help)}", wait_for_temperature)
         about = []
         if config is not None:
-            about.append(f"Meter set to {ui.escape(config.description)}")
+            about.append(f"Meter set to [bold]{ui.escape(config.description)}[/]")
         b = meter.read_battery_percent()
         if b is not None:
-            about.append(f"battery {fixed(b, 0)} %")
+            about.append(f"battery {battery_text.markup(b)}")
         if about:
             c.print(", ".join(about) + ".")
     oven = meter if isinstance(meter, OvenSimulation) else None
@@ -731,7 +725,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     if first.status == ReadingStatus.Overload:
         c.print("[yellow]The meter reads OL: the probe isn't connected (or is broken).[/]")
     elif first.celsius is not None and not driver.is_simulation:
-        c.print(f"The probe reads {ui.escape(UnitFormatter(parse_unit(s.unit) or TempUnit.Celsius).T(first.celsius))} now.")
+        c.print(f"The probe reads [bold]{ui.escape(UnitFormatter(parse_unit(s.unit) or TempUnit.Celsius).T(first.celsius))}[/] now.")
     c.print()
 
     # 2. What to test: asked, or the saved run's when resuming.
@@ -793,9 +787,10 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     if adjustment_c is None and resumed is not None:
         adjustment_c = resumed.info.adjustment_c
     if adjustment_c is None and not driver.is_simulation and not s.yes and interactive:
-        if not oven_profile.is_generic and oven_profile.how_to_read:
-            steps = " ".join(f"{i + 1}. {step}" for i, step in enumerate(oven_profile.how_to_read))
-            c.print(f"[grey]To see it on the {ui.escape(oven_profile.name)}: {ui.escape(steps)}[/]")
+        read = StepList.of(oven_profile, oven_profile.how_to_read, f"To see the adjustment on the {oven_profile.name}")
+        if read is not None:
+            c.print(read.render())
+            c.print()
         from ..session.recording import _try_float
 
         answer = prompts.text(
@@ -847,7 +842,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     todo = resume_order(plan, [d.point.index for d in done], redo, resumed.info.adjustment_c if resumed is not None else None)
     done_indexes = {d.point.index for d in done}
     if resumed is not None and not todo and not (resumed.info.characterise is not None and resumed.info.characterise.changed_to_c is None):
-        c.print(f"[green]Every setpoint in {ui.escape(resumed.folder)} is already done.[/] [bold]{APP_NAME} analyze[/] re-reads it.")
+        c.print(f"[green]Every setpoint in {ui.escape(resumed.folder)} is already done.[/] [cyan]{APP_NAME} analyze[/] re-reads it.")
         meter.dispose()
         return 0
 
@@ -864,42 +859,26 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
     )
 
     # 3. Explain, then go.
-    c.print(
-        Panel(
-            markup(
-                "[bold]Before you start[/]\n"
-                "• Put the thermocouple tip in the [bold]centre of the oven[/], on the middle shelf, clear of the racks and walls (clip the lead to a rack so the tip hangs free). Run the lead out under the door seal; the meter stays outside.\n"
-                "• Check the thermocouple's insulation is rated for your highest setpoint.\n"
-                "• Leave the door shut while a setpoint is being measured. If it gets opened, press [bold]R[/] twice to restart that setpoint.\n"
-                "• When the oven beeps or shows it is preheated, press [bold]P[/]: the report shows how true that signal was.\n"
-                + (convection_note(oven_profile, f) if any(p.mode == OvenMode.Convection for p in todo) and not will_ask_conversion else "")
-                + "\n[bold]How long it takes[/]\n"
-                f"The app finds when the oven has settled, then measures whole thermostat cycles until the mean is known to ±{ui.escape(f.span(options.precision_c))} (at least {options.min_cycles} cycles). "
-                "It learns your oven's cycle as it goes and shows the time left. As a rough guide, the first setpoint from cold takes about an hour and each one after it 20–45 min."
-            ),
-            border=box.ROUNDED,
-            border_style="grey35",
-        )
-    )
-
+    carrying_on = None
     if resumed is not None:
         again = sum(1 for p in todo if p.index in done_indexes)
-        c.print(
-            f"[bold]Carrying on[/] {ui.escape(resumed.folder)}: {len(plan) - len(todo)} of {len(plan)} setpoints done"
-            + (f", and {again} to measure again." if again > 0 else ".")
-        )
-    plan_table = table(["#", "Mode", "Setting"] + ([""] if resumed is not None else []))
-    for tp in plan:
-        row = [str(tp.index), mode_name(tp.mode), ui.escape(f.setpoint(tp.setpoint_c))]
-        if resumed is not None:
-            row.append("[green]done[/]" if tp not in todo else "[yellow]redo[/]" if tp.index in done_indexes else "to do")
-        plan_table.add_row(*(markup(x) for x in row))
-    c.print(plan_table)
+        carrying_on = f"{resumed.folder}: {len(plan) - len(todo)} of {len(plan)} setpoints done" + (f", and {again} to measure again." if again > 0 else ".")
     weighing = s.build_options(unit, resumed.info.adjust if resumed is not None else None, oven_profile)
-    if len(modes) > 1 and weighing.shared_across_modes and weighing.priority_mode is not None:
-        c.print(f"[grey]The best adjustment will put {mode_name(weighing.priority_mode).lower()} first (--priority both weighs the modes equally).[/]")
-    if not s.grouped and len(modes) > 1:
-        c.print("[grey]The modes alternate at each setpoint, so the oven only ever heats up between them and bake and convection are compared under the same conditions.[/]")
+    start_screen.write(
+        f,
+        [(p, None if resumed is None else "[green]done[/]" if p not in todo else "[yellow]redo[/]" if p.index in done_indexes else "to do") for p in plan],
+        carrying_on=carrying_on,
+        alternates=not s.grouped and len(modes) > 1,
+        adjustment=None
+        if adjustment_c is None
+        else Report(SessionInfo("", _now_offset(), "", "", unit, 0, AnalysisOptions(), []), []).adjustment(adjustment_c),
+        priority=weighing.priority_mode if len(modes) > 1 and weighing.shared_across_modes else None,
+        options=options,
+        hottest_c=max((p.setpoint_c for p in todo), default=None),
+        conversion=start_screen.conversion_note(oven_profile, conversion_given, f)
+        if any(p.mode == OvenMode.Convection for p in todo) and not will_ask_conversion
+        else None,
+    )
 
     # The probe: the one given, or what the meter (or the saved run) says. Warn about setpoints near its rating.
     reported = resumed.info.sensor if resumed is not None and resumed.info.sensor is not None else (config.sensor if config is not None else None)
@@ -937,25 +916,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         else None
     )
     if starts_warm_c is not None:
-        cold_c = target_for(plan, todo[0], assumed)
-        c.print(
-            Panel(
-                markup(
-                    f"[bold]The oven is warm: {ui.escape(f.T(starts_warm_c, 0))}.[/] The first setpoint is meant to start from cold "
-                    f"(below {ui.escape(f.T(cold_c, 0))}), so that its time to temperature and first peak are like-for-like.\n"
-                    "On the next screen, press [bold]W[/] to let it cool first: the app shows it cooling and, after a few minutes, predicts how long it will take. "
-                    "Or start anyway, and the report marks the first setpoint [italic]started warm[/] (its mean is unaffected).\n"
-                    + (
-                        f"[grey]Room temperature is assumed to be {ui.escape(f.T(ASSUMED_AMBIENT_C, 0))}, since the oven isn't cold. If it isn't, give it with --ambient.[/]"
-                        if ambient_c is None
-                        else f"[grey]Room temperature: {ui.escape(f.T(ambient_c, 0))}.[/]"
-                    )
-                ),
-                header="[yellow]Warm oven[/]",
-                border=box.ROUNDED,
-                border_style="yellow",
-            )
-        )
+        start_screen.warm(f, starts_warm_c, target_for(plan, todo[0], assumed), ambient_c, ASSUMED_AMBIENT_C)
 
     if not s.yes and interactive and not prompts.confirm("Ready to start?", True, token):
         return 0
@@ -1063,6 +1024,8 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         recorder.write_results(st["info"], results, now.markdown())
         return now
 
+    how_to_set = StepList.of(oven_profile, oven_profile.how_to_change, f"To set it on the {oven_profile.name}")
+
     def set_adjustment_for(ti: int) -> bool:
         """Before a setpoint with its own adjustment (a characterise run's), when the oven isn't known to be at it: asks
         for it to be set. False if it can't go on."""
@@ -1077,19 +1040,14 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         which = f"Setpoint {these[0]} is" if len(these) == 1 else f"Setpoints {', '.join(str(i) for i in these)} are"
         now_c = st["oven_adjustment_c"]
         if ask:
-            steps = (
-                f" To set it on the {oven_profile.name}: {' '.join(f'{i + 1}. {x}' for i, x in enumerate(oven_profile.how_to_change))}"
-                if oven_profile.how_to_change and not oven_profile.is_generic
-                else ""
-            )
             change = (
                 f"Change the oven's thermostat adjustment from {report.adjustment(now_c)} to {to_text}."
                 if now_c is not None
                 else f"Check the oven's thermostat adjustment is {to_text}, and set it if it isn't."
             )
             last = st["last_done"]
-            text = f"{'' if last is None else last + ' '}{which} measured at an adjustment of {to_text}. {change}{steps}"
-            if not prompt.ask_to_set_adjustment(text, to_text):
+            text = f"{'' if last is None else last + ' '}{which} measured at an adjustment of {to_text}. {change}"
+            if not prompt.ask_to_set_adjustment(text, to_text, how_to_set):
                 c.print("[yellow]Stopped before changing the adjustment. Carry on later with --resume: it asks for it again.[/]")
                 return False
         elif not driver.is_simulation and not (
@@ -1134,16 +1092,11 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         to_text = report.adjustment(to)
 
         if ask:
-            steps = (
-                f" To set it on the {oven_profile.name}: {' '.join(f'{i + 1}. {x}' for i, x in enumerate(oven_profile.how_to_change))}"
-                if oven_profile.how_to_change and not oven_profile.is_generic
-                else ""
-            )
             done_text = (
                 f"Phase 1 is done. Now change the oven's thermostat adjustment from {report.adjustment(frm)} to {to_text}, "
-                f"and leave it there for phase 2.{steps}"
+                f"and leave it there for phase 2."
             )
-            if not prompt.ask_to_set_adjustment(done_text, to_text):
+            if not prompt.ask_to_set_adjustment(done_text, to_text, how_to_set):
                 c.print("[yellow]Stopped before phase 2. Carry on later with --resume: it asks for the change again.[/]")
                 return False
         elif not driver.is_simulation:
@@ -1183,7 +1136,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
                     point = todo[ti]
                     plan_now = st["plan"]
                     c.print()
-                    c.print(Rule(f"[orange1]{point.index} of {len(plan_now)}: {mode_name(point.mode)} {ui.escape(f.setpoint(point.setpoint_c))}[/]"))
+                    c.print(Rule(f"[grey]{point.index} of {len(plan_now)}:[/] {mode_text(point.mode, f'{mode_name(point.mode)} {f.setpoint(point.setpoint_c)}')}"))
                     label = f"{mode_name(point.mode)} {f.setpoint(point.setpoint_c)}"
                     now_adjust_c = st["oven_adjustment_c"]
                     if (
@@ -1217,7 +1170,7 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
                                 heading = "SET THE OVEN TO" if first_prompt else "CHANGE THE OVEN TO"
                             choice = prompt.ask(
                                 heading, mode_name(point.mode), point.setpoint_c, st["last_done"], wait_offer,
-                                conversion_reminder(oven_profile, conversion_c, point, f) if point.mode == OvenMode.Convection else None,
+                                *(conversion_reminder(oven_profile, conversion_c, point, f) if point.mode == OvenMode.Convection else (None, None)),
                             )
                         if choice != ChangeChoice.Wait:
                             break
@@ -1365,9 +1318,9 @@ def _execute(s: RunSettings, token: CancellationToken) -> int:
         again_opt = f" --redo {','.join(str(i) for i in not_redone)}" if not_redone else ""
         c.print(
             f"{count}. To carry on later, even after using the oven: "
-            f'[bold]{APP_NAME} run --resume "{ui.escape(out_dir)}"{again_opt}[/]'
+            f'[cyan]{APP_NAME} run --resume "{ui.escape(out_dir)}"{again_opt}[/]'
         )
-    c.print("[grey]Turn the oven off.[/]")
+    c.print("[bold][yellow]Turn the oven off.[/][/]")
     if failure is not None:
         c.print(f"[red]Stopped by an error ({ui.escape(type(failure).__name__)}: {ui.escape(str(failure))}). The setpoints before it are saved.[/]")
         return 1

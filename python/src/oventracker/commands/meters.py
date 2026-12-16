@@ -35,7 +35,7 @@ def execute(s: MetersSettings) -> int:
         return -1
     chosen = drivers.find(s.meter) if s.meter is not None else None
     driver_list: list[MeterDriver] = [chosen] if chosen is not None else drivers.all_drivers()
-    t = table(["Meter", "Where", "Connection", "Device", "Note"] + (["Answers"] if s.probe else []), border_style=None)
+    t = table(["Meter", "Where", "Connection", "Device", "Note"] + (["Answers"] if s.probe else []))
     rows = 0
     nothing: list[MeterDriver] = []
 
@@ -59,7 +59,7 @@ def execute(s: MetersSettings) -> int:
                 if cand.usable
                 else Text(cand.note, style="grey")
             )
-            row = [Text(d.name), Text(cand.resource), Text(cand.transport), Text(cand.description), note]
+            row = [Text(d.name, style="cyan"), Text(cand.resource, style="cyan"), Text(cand.transport), Text(cand.description, style="bold"), note]
             if s.probe:
                 if cand.usable or s.all:
                     result: ProbeResult
@@ -89,5 +89,5 @@ def execute(s: MetersSettings) -> int:
             c.print(f"[yellow]{ui.escape(d.name)}[/]: not in the Python version yet ({ui.escape(d.description)}). The C# app (oventracker) has it.")
         else:
             c.print(f"[yellow]{ui.escape(d.name)}[/]: nothing found ({ui.escape(d.description)}). {ui.escape(d.not_found_help)}")
-    c.print(f"[grey]Use one with [bold]{APP_NAME} run --meter <meter> --resource <where>[/].[/]")
+    c.print(f"[grey]Use one with [cyan]{APP_NAME} run --meter <meter> --resource <where>[/].[/]")
     return 1 if len(nothing) == len(driver_list) else 0
