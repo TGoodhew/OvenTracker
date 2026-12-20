@@ -6,6 +6,8 @@ entry says which implementations have the change: **both**, **C#** (the Python p
 
 ## Unreleased
 
+## 1.2.0 (2026-12-20)
+
 - **An easier screen before a run, and colour throughout (#80).** What to know before a run is now three short
   sections (this run, before you start, while it runs) instead of paragraphs in a box, and the choice a warm oven
   gives is two lines. An oven's steps are numbered lists wherever they're shown, including the prompts between
